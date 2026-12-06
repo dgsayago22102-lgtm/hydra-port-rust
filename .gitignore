@@ -2,6 +2,8 @@
 dist/
 scratch/
 shots/
+src-tauri/target/
+src-tauri/gen/
 
 # Packaged installers and compiled helpers
 *.ipk
@@ -14,8 +16,9 @@ shots/
 # Extracted APK analysis (293 MB, reproducible from the documented APK hash)
 analysis/
 
-# Platform binary restored by tools/setup-ffmpeg.ps1
+# Platform binary restored by tools/setup-ffmpeg.ps1 & tools/setup-tauri-ffmpeg.ps1
 webos/services/com.webosflux.xuptertv.fidelity.service/ffmpeg
+src-tauri/binaries/*.exe
 
 # Private configuration, credentials and device-only diagnostics
 .env

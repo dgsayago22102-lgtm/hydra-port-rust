@@ -5,10 +5,15 @@
 <!-- webOS 25 can expose a real 3840×2160 viewport.  Do not pin it to the
      1920px design canvas; app.js scales that canvas to the actual display. -->
 <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>Hydra Launcher</title>
+<title>Hydra Port Windows</title>
+<meta name="description" content="Hydra Port Windows — TV en vivo, películas, series y anime nativo para Windows">
+<meta property="og:title" content="Hydra Port Windows">
+<meta property="og:description" content="Hydra Port Windows — TV en vivo, películas, series y anime nativo para Windows">
+<link rel="icon" type="image/png" href="images/hydra-port-windows.png">
 <link rel="stylesheet" href="css/style.css?v=3.1.96">
 <link rel="stylesheet" href="css/ui-refresh.css?v=3.1.96">
 <link rel="stylesheet" href="css/clean.css?v=3.1.96">
+<link rel="stylesheet" href="css/hydra-windows-theme.css?v=3.1.96">
 <!-- webOS 1.0-3.5 polyfills for legacy WebKit / Chromium -->
 <script>
 if (typeof Symbol === 'undefined') {
@@ -100,8 +105,8 @@ if (!Array.prototype.findIndex) {
        design_width 1920 / design_width_in_dp 1280  ->  1dp = 1.5px
        ============================================================ -->
   <section id="screen-welcome" class="screen is-active">
-    <div class="welcome-logo"><img src="assets/original/welcome/icon_app.png" alt="Hydra Launcher"></div>
-    <div class="welcome-name">Hydra Launcher</div>
+    <div class="welcome-logo"><img src="images/hydra-port-windows.png" alt="Hydra Port Windows"></div>
+    <div class="welcome-name">Hydra Port Windows</div>
     <div class="welcome-version">v3.1.96</div>
     <div class="welcome-loading"><img id="welcome-loading-img" alt="" src="assets/original/welcome/img_welcome_loading1.png"></div>
     <div class="welcome-free" style="display:none"></div>
@@ -122,7 +127,7 @@ if (!Array.prototype.findIndex) {
     </div>
     <div class="home-sidebar-bg"></div>
     <div id="home-tabs" class="home-tabs"></div>
-    <div class="home-port-credit">Hydra Launcher</div>
+    <div class="home-port-credit">Hydra Port Windows</div>
     <div id="home-notify" class="home-notify"></div>
   </section>
 

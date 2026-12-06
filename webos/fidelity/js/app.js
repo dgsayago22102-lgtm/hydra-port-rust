@@ -3253,11 +3253,11 @@
           railMark = e("div", "tabs-mark"),
           markImg = e("img", "tabs-mark-img"),
           railText = e("div", "tabs-brand-text");
-        markImg.src = "assets/original/welcome/icon_app.png";
-        markImg.alt = "Hydra Launcher";
+        markImg.src = "images/hydra-port-windows.png";
+        markImg.alt = "Hydra Port Windows";
         railMark.appendChild(markImg);
-        (railText.appendChild(e("div", "tabs-word", "HYDRA LAUNCHER")),
-          railText.appendChild(e("div", "tabs-tag", "")),
+        (railText.appendChild(e("div", "tabs-word", "HYDRA PORT")),
+          railText.appendChild(e("div", "tabs-tag", "WINDOWS")),
           railBrand.appendChild(railMark),
           railBrand.appendChild(railText),
           i.appendChild(railBrand));
@@ -8409,12 +8409,12 @@
       (ze.addons = Wa()),
       (ze.share = (function () {
         var t = e("div", "settings-panel share-panel");
-        (t.appendChild(e("div", "share-head", "Compartir Hydra Launcher")),
+        (t.appendChild(e("div", "share-head", "Compartir Hydra Port Windows")),
           t.appendChild(
             e(
               "div",
               "share-sub",
-              "Comparte Hydra Launcher con tu familia o amigos para disfrutar del catálogo directamente desde el navegador."
+              "Comparte Hydra Port Windows con tu familia o amigos para disfrutar del catálogo directamente desde Windows."
             )
           ));
         var a = e("div", "share-free");
@@ -8439,7 +8439,7 @@
             e(
               "div",
               "share-warning-text",
-              "Si alguien intentó cobrarte por esta app, no pagues por ella. Hydra Launcher es de uso gratuito."
+              "Si alguien intentó cobrarte por esta app, no pagues por ella. Hydra Port Windows es de uso gratuito."
             )
           ),
           t.appendChild(i));
@@ -9103,18 +9103,18 @@
             e(
               "div",
               "sp-about-body",
-              "Hydra Launcher ofrece acceso rápido a películas, series, animes y canales en vivo reunidos en un solo lugar, optimizado para ejecutarse directamente en tu navegador."
+              "Hydra Port Windows ofrece acceso rápido a películas, series, animes y canales en vivo reunidos en un solo lugar, optimizado como aplicación nativa para Windows."
             )
           ));
         var a = e(
           "div",
           "sp-about-port",
-          "Hydra Launcher"
+          "Hydra Port Windows"
         );
         ((a.style.top = "380px"), t.appendChild(a));
         var o = e("div", "sp-about-update-box");
         (o.appendChild(
-          e("div", "sp-about-update-title", "Hydra Launcher")
+          e("div", "sp-about-update-title", "Hydra Port Windows")
         ),
           o.appendChild(
             e(

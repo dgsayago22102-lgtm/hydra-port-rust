@@ -347,12 +347,12 @@ function forwardLocalHttp(req, res, targetPort, targetPath, rewritePlaylistPort)
 
 function serveStatic(req, res, pathname) {
   let relPath = pathname === "/" ? "/index.html" : pathname;
-  if (relPath === "/favicon.ico") relPath = "/assets/original/welcome/icon_app.png";
+  if (relPath === "/favicon.ico") relPath = "/images/hydra-port-windows.png";
   if (
     relPath === "/images/logo-mark.png" &&
     !fs.existsSync(path.join(fidelityDir, "images", "logo-mark.png"))
   ) {
-    relPath = "/assets/original/welcome/icon_app.png";
+    relPath = "/images/hydra-port-windows.png";
   }
   try {
     relPath = decodeURIComponent(relPath);
