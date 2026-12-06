@@ -51,15 +51,23 @@ $urls = if ($targetTriple -like 'aarch64*') {
     @('https://github.com/BtbN/FFmpeg-Builds/releases/latest/download/ffmpeg-master-latest-winarm64-gpl.zip')
 } else {
     @(
-        'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip',
-        'https://github.com/BtbN/FFmpeg-Builds/releases/latest/download/ffmpeg-master-latest-win64-gpl.zip'
+        'https://github.com/BtbN/FFmpeg-Builds/releases/latest/download/ffmpeg-master-latest-win64-gpl.zip',
+        'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip'
     )
 }
+
+$curlCmd = Get-Command curl.exe -ErrorAction SilentlyContinue
 
 foreach ($url in $urls) {
     try {
         Write-Host "[*] Descargando FFmpeg desde $url ..." -ForegroundColor Cyan
-        Invoke-WebRequest -Uri $url -OutFile $zipPath -UseBasicParsing -TimeoutSec 240
+        if ($curlCmd) {
+            & $curlCmd.Source -fL --connect-timeout 15 --max-time 180 --progress-bar -o $zipPath $url
+            if ($LASTEXITCODE -ne 0) { throw "curl finalizo con codigo $LASTEXITCODE" }
+        } else {
+            $ProgressPreference = 'Continue'
+            Invoke-WebRequest -Uri $url -OutFile $zipPath -UseBasicParsing -TimeoutSec 120
+        }
         $zip = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
         try {
             $entry = $zip.Entries | Where-Object { $_.FullName -match '(^|/)bin/ffmpeg\.exe$' -and $_.Length -gt 0 } | Select-Object -First 1

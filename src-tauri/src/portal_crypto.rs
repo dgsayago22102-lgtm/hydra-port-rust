@@ -54,7 +54,7 @@ pub fn md5_hex(input: &[u8]) -> String {
 
 pub fn encrypt_body(json_utf8: &str) -> Result<String, String> {
     let key = hex::decode(KEY_HEX).map_err(|e| format!("KEY_HEX invalida: {}", e))?;
-    let enc = TdesEcbEnc::new_from_slices(&key)
+    let enc = TdesEcbEnc::new_from_slice(&key)
         .map_err(|e| format!("3DES init error: {}", e))?;
     let encrypted = enc.encrypt_padded_vec_mut::<Pkcs7>(json_utf8.as_bytes());
     let b64 = B64.encode(&encrypted);
@@ -70,7 +70,7 @@ pub fn decrypt_blob(hex_blob: &str) -> Result<String, String> {
     let cipher_bytes = B64
         .decode(b64_str.trim())
         .map_err(|e| format!("base64 decode error: {}", e))?;
-    let dec = TdesEcbDec::new_from_slices(&key)
+    let dec = TdesEcbDec::new_from_slice(&key)
         .map_err(|e| format!("3DES dec init error: {}", e))?;
     let plain = dec
         .decrypt_padded_vec_mut::<Pkcs7>(&cipher_bytes)
