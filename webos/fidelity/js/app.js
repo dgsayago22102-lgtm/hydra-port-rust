@@ -14375,12 +14375,26 @@
       !1
     );
     var lastHoverAt = 0;
+    var lastWheelAt = 0;
+    var supportsPassive = !1;
+    try {
+      var opts = Object.defineProperty({}, "passive", {
+        get: function () {
+          supportsPassive = !0;
+          return !0;
+        },
+      });
+      window.addEventListener("testPassive", null, opts);
+      window.removeEventListener("testPassive", null, opts);
+    } catch (err) { }
     document.addEventListener("mouseover", function (e) {
       /* El control Magic puede emitir decenas de "mouseover" por segundo.
          En TVs lentas eso repintaba el foco sin parar; se limita a ~12 fps.
-         Ademas ignoramos hover si acabamos de pulsar Back para evitar recaptura inmediata. */
+         Ademas ignoramos hover si acabamos de pulsar Back o girar la rueda
+         del mouse para evitar recaptura o temblor visual durante el scroll. */
       var now = Date.now();
       if (now - lastBackKeyDown < 500) return;
+      if (now - lastWheelAt < 160) return;
       if (now - lastHoverAt < 80) return;
       lastHoverAt = now;
       var tElem = n(e.target, ".focusable");
@@ -14451,22 +14465,41 @@
         toggleBrowserFullscreen();
       }
     }, !1);
+    /* Dejar que WebView2/Chromium haga el scroll vertical de forma nativa
+       evita el choque entre el compositor y smoothScroll() (temblor/tirones)
+       y elimina el aviso de listener pasivo. Sólo se intercepta rueda
+       horizontal cuando corresponde (Shift+rueda o contenedor solo horizontal). */
     window.addEventListener("wheel", function (e) {
-      var delta = e.deltaY || e.wheelDelta || 0;
-      if (!delta) return;
+      lastWheelAt = Date.now();
+      var dy = e.deltaY || e.wheelDelta || 0;
+      var dx = e.deltaX || 0;
+      if (!dy || Math.abs(dx) > Math.abs(dy)) return;
       var scrollY = findScrollable(e.target, !1);
-      if (scrollY) {
-        smoothScroll(scrollY, null, scrollY.scrollTop + (delta > 0 ? 140 : -140), 160);
-        e.preventDefault && e.preventDefault();
-        return;
-      }
       var scrollX = findScrollable(e.target, !0);
-      if (scrollX) {
-        smoothScroll(scrollX, scrollX.scrollLeft + (delta > 0 ? 240 : -240), null, 160);
-        e.preventDefault && e.preventDefault();
-        return;
+      if (scrollX && (e.shiftKey || !scrollY)) {
+        var maxLeft = Math.max(0, scrollX.scrollWidth - scrollX.clientWidth);
+        if (maxLeft > 0) {
+          var step = dy > 0 ? Math.max(80, Math.min(260, dy * 1.4)) : -Math.max(80, Math.min(260, Math.abs(dy) * 1.4));
+          scrollX.scrollLeft = Math.max(0, Math.min(maxLeft, scrollX.scrollLeft + step));
+          e.preventDefault && e.preventDefault();
+          wt(60);
+        }
       }
-    }, !1);
+    }, supportsPassive ? { passive: !1 } : !1);
+    document.addEventListener("scroll", function (e) {
+      if ("player" === X.screen) return;
+      var trg = e && e.target;
+      if (
+        trg &&
+        trg.classList &&
+        (trg.classList.contains("home-page") ||
+          trg.classList.contains("catalog-rail") ||
+          trg.classList.contains("search-results") ||
+          trg.classList.contains("section-grid"))
+      ) {
+        wt(70);
+      }
+    }, supportsPassive ? { capture: !0, passive: !0 } : !0);
     try {
       _a();
     } catch (e) {
@@ -14514,21 +14547,37 @@
     try {
       P("prewarm", {}, function () { });
     } catch (e) { }
-    var e, a;
-    ((e = t("welcome-loading-img")),
-      (a = 1),
-      et && (clearInterval(et), (et = null)),
-      tt && (clearTimeout(tt), (tt = null)),
-      (tt = setTimeout(function () {
+    var welcomeStartedAt = Date.now(),
+      welcomeStatus = t("welcome-status"),
+      WELCOME_MIN_MS = 1750,
+      WELCOME_MAX_MS = 3200;
+    et && (clearInterval(et), (et = null));
+    tt && (clearTimeout(tt), (tt = null));
+    tt = setTimeout(function () {
+      "welcome" === X.screen && vt();
+    }, WELCOME_MAX_MS);
+    et = setInterval(function () {
+      if ("welcome" !== X.screen) {
+        et && (clearInterval(et), (et = null));
+        return;
+      }
+      var elapsed = Date.now() - welcomeStartedAt;
+      var hasCatalog = l && l.length > 0;
+      var hasChannels = F && F.length > 0;
+      var portalDone = !f.refreshing || f.roots > 0;
+      if (welcomeStatus) {
+        if (elapsed < 700) {
+          welcomeStatus.textContent = "Conectando con Hydra Port Windows…";
+        } else if (!portalDone || !hasChannels) {
+          welcomeStatus.textContent = "Cargando canales en vivo y catálogo…";
+        } else {
+          welcomeStatus.textContent = "Preparando interfaz…";
+        }
+      }
+      if (elapsed >= WELCOME_MIN_MS && ((portalDone && hasCatalog && hasChannels) || elapsed >= 2500)) {
         vt();
-      }, 4500)),
-      (et = setInterval(function () {
-        ++a > 16
-          ? vt()
-          : e &&
-          (e.src =
-            "assets/original/welcome/img_welcome_loading" + a + ".png");
-      }, 250)));
+      }
+    }, 150);
     try {
       V();
     } catch (e) {
@@ -14605,6 +14654,15 @@
           var r = parseInt(t.ch, 10) || 0;
           X.channel = Math.max(0, Math.min(F.length - 1, r));
         }
+        var hasDeepLink = !!(
+          t.screen ||
+          void 0 !== t.tab ||
+          void 0 !== t.ch ||
+          void 0 !== t.vod ||
+          t.q ||
+          t.focus
+        );
+        if (!hasDeepLink) return;
         var o = t.screen || "home";
         if ("welcome" === o) return;
         (vt(),

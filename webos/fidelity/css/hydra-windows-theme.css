@@ -205,6 +205,34 @@ body,
   animation: hwWindowsBeam 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite !important;
 }
 
+.welcome-status {
+  position: absolute !important;
+  left: 0 !important;
+  right: 0 !important;
+  top: 750px !important;
+  height: 28px !important;
+  text-align: center !important;
+  font-family: var(--hw-font-body) !important;
+  font-size: 18px !important;
+  line-height: 28px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0.6px !important;
+  color: #94a3b8 !important;
+}
+
+#screen-home.is-active {
+  animation: hwScreenFadeIn 0.24s ease-out !important;
+}
+
+@keyframes hwScreenFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 @keyframes hwFloatIn {
   from {
     opacity: 0;
@@ -366,6 +394,11 @@ body,
   border-left: 5px solid var(--hw-sky-light) !important;
 }
 
+.home-page {
+  scroll-behavior: auto !important;
+  overscroll-behavior-y: contain !important;
+}
+
 .catalog-card,
 .vod-card,
 .poster,
@@ -375,6 +408,9 @@ body,
   background-color: var(--hw-card) !important;
   border: 1px solid var(--hw-border) !important;
   box-shadow: 0 12px 30px rgba(2, 6, 17, 0.72) !important;
+  will-change: auto !important;
+  -webkit-transition: border-color 0.14s ease, box-shadow 0.14s ease !important;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease !important;
 }
 
 .poster .p-shade,
