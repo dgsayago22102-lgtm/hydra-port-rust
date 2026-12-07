@@ -829,7 +829,7 @@ impl MediaProxy {
                     }
                     if !dns_retried && !host.is_empty() && !is_ipv4(&host) {
                         dns_retried = true;
-                        self.dns.clear_host(&host).await;
+                        self.dns.clear_cache(Some(&host)).await;
                         cur_ip.clear();
                         continue;
                     }
