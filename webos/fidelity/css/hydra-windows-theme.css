@@ -1,0 +1,917 @@
+/* =============================================================================
+   HYDRA PORT WINDOWS — Native Fluent Cinema Design Layer
+   Palette anchored to the HydraTV Port Windows emblem:
+     - Midnight Sapphire Void (#060a13 / #090f1d / #0f172a)
+     - Electric Windows Azure (#0078d4 -> #0ea5e9 -> #38bdf8)
+     - Ice-Silver Typography (#f8fafc / #cbd5e1)
+     - Warm Golden-Amber Highlight (#ffb900) for stars, TV badges & sparkles
+   ============================================================================= */
+
+@import url("https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Outfit:wght@500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap");
+
+:root {
+  --hw-font-display: "Outfit", "Segoe UI Variable Display", "Segoe UI", sans-serif;
+  --hw-font-body: "Plus Jakarta Sans", "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  --hw-font-mono: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+
+  --hw-void: #050811;
+  --hw-canvas: #080d1a;
+  --hw-panel: #0c1324;
+  --hw-card: #10192e;
+  --hw-glass: rgba(9, 15, 29, 0.90);
+  --hw-glass-modal: rgba(7, 12, 24, 0.96);
+
+  --hw-border: rgba(148, 197, 255, 0.14);
+  --hw-border-bright: rgba(56, 189, 248, 0.55);
+
+  --hw-azure: #0078d4;
+  --hw-sky: #0ea5e9;
+  --hw-sky-light: #38bdf8;
+  --hw-ice: #bae6fd;
+  --hw-amber: #ffb900;
+
+  --hw-grad-primary: linear-gradient(135deg, #0078d4 0%, #0ea5e9 100%);
+  --hw-grad-soft: linear-gradient(135deg, rgba(0, 120, 212, 0.36) 0%, rgba(14, 165, 233, 0.16) 100%);
+  --hw-glow-azure: 0 0 0 2px #ffffff, 0 10px 28px rgba(14, 165, 233, 0.52);
+}
+
+/* --- 1. Typography & Midnight Sapphire Canvas ------------------------------- */
+html,
+body,
+#app,
+.screen,
+#screen-home,
+#screen-section,
+#screen-settings,
+#screen-search {
+  font-family: var(--hw-font-body) !important;
+  color: #f1f5f9;
+}
+
+body,
+#app,
+.screen,
+#screen-home,
+#screen-section,
+#screen-search,
+#screen-settings,
+.settings-right,
+.account-panel,
+.history-panel {
+  background-color: var(--hw-canvas) !important;
+  background-image: radial-gradient(ellipse 80% 60% at 62% 0%, rgba(0, 120, 212, 0.14) 0%, rgba(8, 13, 26, 0) 68%) !important;
+}
+
+.welcome-name,
+.tabs-word,
+.explore-row-title,
+.kids-subtitle,
+.catalog-rail-title,
+.catalog-title,
+.detail-title,
+.detail-related,
+.section-title,
+.section-breadcrumb,
+.sp-title,
+.da-title,
+.du-title,
+.dps-header,
+.pcat-title,
+.url-kb-title,
+.search-hot-title,
+.account-number,
+.psv-header-title,
+.vod-infobar-title,
+.pi-name,
+.live-info .live-channel,
+.player-channels .pc-title,
+.share-head {
+  font-family: var(--hw-font-display) !important;
+}
+
+.notify-time,
+.vod-time-current,
+.vod-time-total,
+.pi-index,
+.pi-date,
+.player-channels .pc-row .num,
+.pc-row .num,
+.detail-episode .ep-num,
+.psv-ep-btn,
+.welcome-version,
+.telemetry-hud {
+  font-family: var(--hw-font-mono) !important;
+  font-variant-numeric: tabular-nums !important;
+}
+
+/* --- 2. Welcome / Windows Loader Screen ------------------------------------- */
+#screen-welcome {
+  background:
+    radial-gradient(ellipse 64% 54% at 50% 38%, rgba(0, 149, 255, 0.24) 0%, rgba(14, 165, 233, 0.08) 40%, rgba(5, 8, 17, 0) 72%),
+    radial-gradient(circle at 50% 82%, rgba(255, 185, 0, 0.08) 0%, transparent 45%),
+    linear-gradient(180deg, #070d1b 0%, #050811 100%) !important;
+}
+
+#screen-welcome::before {
+  content: "" !important;
+  position: absolute !important;
+  left: 50% !important;
+  top: 130px !important;
+  width: 680px !important;
+  height: 680px !important;
+  margin-left: -340px !important;
+  border-radius: 50% !important;
+  background: radial-gradient(circle, rgba(14, 165, 233, 0.16) 0%, rgba(0, 120, 212, 0.04) 48%, transparent 72%) !important;
+  pointer-events: none !important;
+}
+
+.welcome-logo {
+  position: absolute !important;
+  left: 50% !important;
+  top: 155px !important;
+  width: 430px !important;
+  height: 400px !important;
+  margin-left: -215px !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  overflow: visible !important;
+  animation: hwFloatIn 0.7s cubic-bezier(0.16, 1, 0.3, 1) both !important;
+}
+
+.welcome-logo img {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: contain !important;
+  filter: drop-shadow(0 24px 44px rgba(0, 120, 212, 0.42)) drop-shadow(0 8px 20px rgba(0, 0, 0, 0.85)) !important;
+}
+
+.welcome-name {
+  top: 586px !important;
+  height: 58px !important;
+  font-size: 46px !important;
+  line-height: 58px !important;
+  font-weight: 800 !important;
+  letter-spacing: 4px !important;
+  color: #f8fafc !important;
+  text-transform: uppercase !important;
+  text-shadow: 0 4px 26px rgba(14, 165, 233, 0.45), 0 2px 12px rgba(0, 0, 0, 0.9) !important;
+}
+
+.welcome-version {
+  top: 656px !important;
+  height: 30px !important;
+  font-size: 19px !important;
+  line-height: 30px !important;
+  letter-spacing: 3px !important;
+  color: #7dd3fc !important;
+  opacity: 0.9 !important;
+}
+
+.welcome-loading {
+  position: absolute !important;
+  left: 50% !important;
+  top: 724px !important;
+  width: 380px !important;
+  height: 8px !important;
+  margin-left: -190px !important;
+  border-radius: 999px !important;
+  background: rgba(148, 197, 255, 0.14) !important;
+  border: 1px solid rgba(56, 189, 248, 0.28) !important;
+  overflow: hidden !important;
+  box-shadow: 0 0 22px rgba(14, 165, 233, 0.22) !important;
+}
+
+.welcome-loading img,
+#welcome-loading-img {
+  opacity: 0 !important;
+  width: 0 !important;
+  height: 0 !important;
+  position: absolute !important;
+  pointer-events: none !important;
+}
+
+.welcome-loading::after {
+  content: "" !important;
+  position: absolute !important;
+  top: 0 !important;
+  bottom: 0 !important;
+  left: -45% !important;
+  width: 45% !important;
+  border-radius: 999px !important;
+  background: linear-gradient(90deg, rgba(0, 120, 212, 0) 0%, #0ea5e9 35%, #38bdf8 70%, #ffb900 100%) !important;
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.85) !important;
+  animation: hwWindowsBeam 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite !important;
+}
+
+@keyframes hwFloatIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes hwWindowsBeam {
+  0% {
+    left: -45%;
+  }
+  100% {
+    left: 105%;
+  }
+}
+
+/* --- 3. Top Header Navigation & Brand Mark ---------------------------------- */
+#screen-home::before {
+  content: "" !important;
+  position: absolute !important;
+  left: 0 !important;
+  right: 0 !important;
+  top: 0 !important;
+  height: 92px !important;
+  background: linear-gradient(180deg, rgba(6, 10, 20, 0.94) 0%, rgba(8, 14, 28, 0.78) 72%, rgba(8, 14, 28, 0) 100%) !important;
+  border-bottom: 1px solid rgba(148, 197, 255, 0.08) !important;
+  pointer-events: none !important;
+  z-index: 30 !important;
+}
+
+.home-tabs {
+  top: 12px !important;
+  height: 68px !important;
+  padding: 0 36px !important;
+}
+
+.tabs-brand {
+  margin-right: 22px !important;
+}
+
+.tabs-mark {
+  width: 50px !important;
+  height: 50px !important;
+  min-width: 50px !important;
+  min-height: 50px !important;
+  padding: 3px !important;
+  border-radius: 14px !important;
+  background: linear-gradient(145deg, rgba(14, 165, 233, 0.2) 0%, rgba(15, 23, 42, 0.9) 100%) !important;
+  border: 1px solid rgba(56, 189, 248, 0.36) !important;
+  box-shadow: 0 4px 18px rgba(0, 120, 212, 0.28) !important;
+}
+
+.tabs-mark img,
+.tabs-mark-img {
+  max-width: 44px !important;
+  max-height: 44px !important;
+  border-radius: 8px !important;
+}
+
+.tabs-word {
+  font-size: 18px !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.9px !important;
+  color: #f8fafc !important;
+}
+
+.tabs-tag {
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  letter-spacing: 1.4px !important;
+  color: var(--hw-amber) !important;
+  text-transform: uppercase !important;
+}
+
+.tab-item {
+  border-radius: 14px !important;
+  background: rgba(15, 23, 42, 0.72) !important;
+  border: 1px solid var(--hw-border) !important;
+  height: 48px !important;
+  padding: 0 18px !important;
+}
+
+.tab-item .tab-title {
+  line-height: 46px !important;
+  color: #cbd5e1 !important;
+  font-family: var(--hw-font-display) !important;
+  font-weight: 700 !important;
+}
+
+.tab-item .tab-icon {
+  color: #7dd3fc !important;
+}
+
+.tab-item.is-selected,
+.home-tabs.is-collapsed .tab-item.is-selected {
+  background: var(--hw-grad-soft) !important;
+  border-color: var(--hw-sky-light) !important;
+  box-shadow: 0 4px 18px rgba(14, 165, 233, 0.32) !important;
+  height: 48px !important;
+}
+
+.tab-item.is-selected .tab-icon {
+  color: var(--hw-sky-light) !important;
+}
+
+.tab-item.is-selected .tab-title {
+  color: #ffffff !important;
+}
+
+.tab-item.is-focused,
+.tab-item:hover {
+  background: var(--hw-grad-primary) !important;
+  border: 2px solid #ffffff !important;
+  box-shadow: var(--hw-glow-azure) !important;
+  height: 50px !important;
+  padding: 0 20px !important;
+}
+
+.notify-item {
+  border-radius: 14px !important;
+  background: rgba(15, 23, 42, 0.78) !important;
+  border: 1px solid var(--hw-border) !important;
+}
+
+.notify-item.is-focused,
+.notify-item:hover {
+  background: var(--hw-grad-primary) !important;
+  border: 2px solid #ffffff !important;
+  box-shadow: var(--hw-glow-azure) !important;
+}
+
+.notify-wifi {
+  color: #38bdf8 !important;
+}
+
+.notify-time {
+  color: #e0f2fe !important;
+}
+
+/* --- 4. Catalog Rails, Cards, Badges & Section Explorer --------------------- */
+.explore-row-title,
+.kids-subtitle,
+.catalog-rail-title,
+.catalog-title,
+.detail-related,
+.sp-title,
+.da-title,
+.catalog-filter-title,
+.pcat-head,
+.url-kb-title,
+.search-hot-title,
+.account-card-title,
+.addons-panel .sp-title,
+.dps-header {
+  border-left: 5px solid var(--hw-sky-light) !important;
+}
+
+.catalog-card,
+.vod-card,
+.poster,
+.bento,
+.section-explorer-card,
+.history-card {
+  background-color: var(--hw-card) !important;
+  border: 1px solid var(--hw-border) !important;
+  box-shadow: 0 12px 30px rgba(2, 6, 17, 0.72) !important;
+}
+
+.poster .p-shade,
+.bento-shade {
+  background: linear-gradient(to top, rgba(5, 8, 17, 0.96) 0%, rgba(8, 13, 26, 0.62) 48%, rgba(8, 13, 26, 0) 100%) !important;
+}
+
+.catalog-card.is-focused,
+.vod-card.is-focused,
+.poster.is-focused,
+.bento.is-focused,
+.history-card.is-focused,
+.history-card:hover {
+  border: 2px solid #ffffff !important;
+  box-shadow: 0 0 0 2px #ffffff, 0 14px 34px rgba(14, 165, 233, 0.44) !important;
+}
+
+.section-explorer-card.is-focused {
+  border: 3px solid var(--hw-sky-light) !important;
+  box-shadow: 0 0 0 2px #ffffff, 0 18px 42px rgba(14, 165, 233, 0.48) !important;
+}
+
+.section-explorer-card.is-focused .section-card-title {
+  background: #081529 !important;
+  border-top-color: var(--hw-sky-light) !important;
+  color: #ffffff !important;
+}
+
+.section-card-title {
+  background: linear-gradient(180deg, rgba(12, 19, 36, 0.93) 0%, rgba(6, 10, 20, 0.99) 100%) !important;
+  border-top: 1px solid var(--hw-border) !important;
+}
+
+.poster.see-more {
+  background: linear-gradient(145deg, #0d1c36 0%, #091224 100%) !important;
+  border: 2px solid rgba(56, 189, 248, 0.35) !important;
+  border-radius: 14px !important;
+}
+
+.poster.see-more::before {
+  background: rgba(6, 11, 22, 0.35) !important;
+}
+
+.poster.see-more .see-more-dots {
+  color: var(--hw-sky-light) !important;
+}
+
+.poster.see-more.is-focused {
+  background: linear-gradient(145deg, #0b264d 0%, #091833 100%) !important;
+  border-color: #ffffff !important;
+  box-shadow: 0 0 0 2px #ffffff, 0 14px 34px rgba(14, 165, 233, 0.46) !important;
+}
+
+.poster.see-more.is-focused::after {
+  box-shadow: none !important;
+}
+
+.history-rail-card .history-rail-fill {
+  background: linear-gradient(90deg, #0078d4 0%, #38bdf8 100%) !important;
+}
+
+.poster.gold.is-no-poster {
+  background: linear-gradient(145deg, #16233d 0%, #0b1324 100%) !important;
+}
+
+.section-sidebar {
+  background: rgba(10, 17, 32, 0.94) !important;
+  border: 1px solid var(--hw-border) !important;
+}
+
+.section-cat-item.is-selected {
+  background: rgba(14, 165, 233, 0.22) !important;
+  border-color: var(--hw-sky-light) !important;
+  border-left: 5px solid var(--hw-sky-light) !important;
+  color: #e0f2fe !important;
+}
+
+.section-back.is-focused,
+.section-page-btn.is-focused,
+.section-sidebar-btn.is-focused,
+.section-cat-item.is-focused,
+.section-cat-item:hover,
+.section-sidebar-btn:hover {
+  background: var(--hw-grad-primary) !important;
+  border-color: #ffffff !important;
+  box-shadow: var(--hw-glow-azure) !important;
+}
+
+.section-badge-score {
+  background: #0284c7 !important;
+}
+
+.section-badge-cc {
+  background: #d97706 !important;
+}
+
+/* --- 5. VOD Detail Screen --------------------------------------------------- */
+#screen-detail {
+  background-color: var(--hw-void) !important;
+  background-image: radial-gradient(circle at 76% 24%, rgba(14, 165, 233, 0.16) 0%, rgba(8, 13, 26, 0.88) 52%, #050811 100%) !important;
+}
+
+.detail-badge-quality {
+  background: rgba(14, 165, 233, 0.2) !important;
+  border-color: rgba(56, 189, 248, 0.6) !important;
+  color: #7dd3fc !important;
+}
+
+.detail-update {
+  background: rgba(14, 165, 233, 0.22) !important;
+  border-color: var(--hw-sky) !important;
+}
+
+.detail-more {
+  color: var(--hw-sky-light) !important;
+}
+
+.detail-btn {
+  background: rgba(15, 23, 42, 0.78) !important;
+  border: 1px solid var(--hw-border) !important;
+}
+
+.detail-btn:first-child {
+  background: var(--hw-grad-primary) !important;
+  border: 1px solid rgba(186, 230, 253, 0.45) !important;
+  box-shadow: 0 8px 24px rgba(0, 120, 212, 0.48) !important;
+}
+
+.detail-btn.is-selected {
+  background: var(--hw-grad-soft) !important;
+  border-color: var(--hw-sky-light) !important;
+}
+
+.detail-btn.is-focused,
+.detail-btn:hover {
+  background: rgba(30, 58, 95, 0.92) !important;
+  border: 2px solid #ffffff !important;
+  box-shadow: var(--hw-glow-azure) !important;
+}
+
+.detail-btn:first-child.is-focused,
+.detail-btn:first-child:hover {
+  background: linear-gradient(135deg, #0ea5e9 0%, #0284c7 100%) !important;
+  border: 2px solid #ffffff !important;
+  box-shadow: var(--hw-glow-azure) !important;
+}
+
+#detail-player,
+.detail-player {
+  background: #0b1324 !important;
+  border: 2px solid rgba(148, 197, 255, 0.2) !important;
+}
+
+.detail-player-icon {
+  color: var(--hw-sky-light) !important;
+}
+
+.detail-player.is-focused .detail-player-center-btn,
+.detail-player:hover .detail-player-center-btn {
+  background: var(--hw-grad-primary) !important;
+  border-color: #ffffff !important;
+  box-shadow: 0 12px 35px rgba(14, 165, 233, 0.72) !important;
+}
+
+.detail-season-btn.is-selected,
+.detail-range.is-selected,
+.detail-episode.is-playing,
+.detail-season-btn.is-selected.is-focused,
+.detail-episode.is-playing.is-focused {
+  background: var(--hw-grad-primary) !important;
+  border-color: #38bdf8 !important;
+  box-shadow: 0 6px 20px rgba(14, 165, 233, 0.45) !important;
+}
+
+.detail-season-btn.is-focused,
+.detail-season-btn:hover,
+.detail-range.is-focused,
+.detail-episode.is-focused,
+.detail-episode:hover,
+.detail-grid .poster.is-focused {
+  border-color: #ffffff !important;
+  box-shadow: var(--hw-glow-azure) !important;
+}
+
+/* --- 6. Settings, Account & Addons Panels ----------------------------------- */
+.settings-menu {
+  background: #0a101f !important;
+  border-right: 1px solid var(--hw-border) !important;
+}
+
+.settings-group {
+  color: var(--hw-sky-light) !important;
+}
+
+.settings-item {
+  background: rgba(15, 23, 42, 0.65) !important;
+  border: 1px solid rgba(148, 197, 255, 0.1) !important;
+}
+
+.settings-item.is-selected:not(.is-focused) {
+  background: rgba(14, 165, 233, 0.18) !important;
+  border-color: rgba(56, 189, 248, 0.48) !important;
+  border-left: 5px solid var(--hw-sky-light) !important;
+}
+
+.settings-item.is-selected:not(.is-focused) .settings-icon {
+  background: rgba(14, 165, 233, 0.28) !important;
+}
+
+.settings-item.is-focused,
+.settings-item:hover {
+  background: var(--hw-grad-primary) !important;
+  border: 2px solid #ffffff !important;
+  box-shadow: var(--hw-glow-azure) !important;
+}
+
+.settings-right .setting-card,
+.settings-right .panel-box,
+.account-metric-card,
+.account-card,
+.sp-about-update-box {
+  background: rgba(15, 23, 42, 0.68) !important;
+  border: 1px solid var(--hw-border) !important;
+}
+
+.account-avatar {
+  background: #0f1b33 !important;
+  border: 3px solid var(--hw-sky-light) !important;
+  box-shadow: 0 0 32px rgba(14, 165, 233, 0.42) !important;
+}
+
+.badge-vip {
+  background: rgba(255, 185, 0, 0.18) !important;
+  border: 1px solid var(--hw-amber) !important;
+  color: #fde68a !important;
+}
+
+.account-metric-card .am-label,
+.da-section-title,
+.search-hot-total span,
+.sp-about-port {
+  color: var(--hw-sky-light) !important;
+}
+
+.account-action-btn.is-focused,
+.account-action-btn:hover,
+.pb-opt.is-focused,
+.da-preset-btn.is-focused,
+.da-preset-btn:hover,
+.da-copy-btn.is-focused,
+.da-copy-btn:hover,
+.da-btn.is-focused,
+.da-btn:hover,
+.da-exit-btn.is-focused,
+.da-exit-btn:hover,
+#da-btn-write-url.is-focused,
+#da-btn-write-url:hover,
+.du-btn.is-focused,
+.du-btn:hover {
+  background: var(--hw-grad-primary) !important;
+  border: 2px solid #ffffff !important;
+  box-shadow: var(--hw-glow-azure) !important;
+}
+
+.pb-opt.is-checked,
+.history-tab.is-selected {
+  background: var(--hw-grad-soft) !important;
+  border: 2px solid var(--hw-sky-light) !important;
+  box-shadow: 0 4px 18px rgba(14, 165, 233, 0.35) !important;
+}
+
+#da-btn-write-url {
+  background: rgba(14, 165, 233, 0.2) !important;
+  border: 1px solid var(--hw-sky) !important;
+}
+
+/* --- 7. Search Screen & Virtual Keyboard ------------------------------------ */
+.search-keyboard .kb-edit,
+.search-keyboard .kb-key,
+.search-keyboard .kb-action,
+.search-sug-chip,
+.search-hot-refresh {
+  background: rgba(15, 23, 42, 0.78) !important;
+  border: 1px solid var(--hw-border) !important;
+}
+
+.search-keyboard .kb-edit.is-focused,
+.search-keyboard .kb-edit:focus,
+.da-input.is-focused,
+.da-input:focus {
+  border: 2px solid #ffffff !important;
+  background: rgba(14, 165, 233, 0.22) !important;
+  box-shadow: var(--hw-glow-azure) !important;
+}
+
+.search-keyboard .kb-key.is-focused,
+.search-keyboard .kb-key:hover,
+.search-keyboard .kb-action.is-focused,
+.search-keyboard .kb-action:hover,
+.search-keyboard .kb-key.space.is-focused,
+.search-hot-refresh.is-focused,
+.search-hot-refresh:hover,
+.search-sug-chip.is-focused,
+.search-sug-chip:hover,
+.url-kb-key.is-focused,
+.url-kb-key:hover,
+.url-kb-act-btn.is-focused,
+.url-kb-act-btn:hover {
+  background: var(--hw-grad-primary) !important;
+  border: 2px solid #ffffff !important;
+  box-shadow: var(--hw-glow-azure) !important;
+}
+
+/* --- 8. Live TV, EPG Guide, Infobars & Player Controls ---------------------- */
+.live-main {
+  background: #060a14 !important;
+  border: 1px solid var(--hw-border) !important;
+}
+
+.live-main .live-info {
+  background: linear-gradient(to top, rgba(6, 10, 20, 0.96) 0%, rgba(9, 15, 29, 0.7) 60%, transparent 100%) !important;
+}
+
+.live-info .live-channel::before,
+.pi-now::before {
+  background: rgba(14, 165, 233, 0.24) !important;
+  border: 1px solid var(--hw-sky-light) !important;
+  color: #7dd3fc !important;
+}
+
+.live-list {
+  background: rgba(9, 15, 29, 0.84) !important;
+  border: 1px solid var(--hw-border) !important;
+}
+
+.live-row {
+  background: rgba(15, 23, 42, 0.6) !important;
+  border: 1px solid rgba(148, 197, 255, 0.1) !important;
+}
+
+.live-row.is-current .row-play {
+  background: var(--hw-sky-light) !important;
+  box-shadow: 0 0 12px var(--hw-sky-light) !important;
+}
+
+.live-row.is-current:not(.is-focused),
+.player-channels .pc-row.is-current:not(.is-focused),
+.pc-row.is-current:not(.is-focused) {
+  background: rgba(14, 165, 233, 0.18) !important;
+  border-color: rgba(56, 189, 248, 0.45) !important;
+  border-left: 4px solid var(--hw-sky-light) !important;
+}
+
+.live-row.is-current.is-focused,
+.player-channels .pc-row.is-current.is-focused,
+.pc-row.is-current.is-focused,
+.live-row.is-focused:not(.is-current),
+.live-row:hover:not(.is-current),
+.player-channels .pc-row.is-focused,
+.pc-row.is-focused {
+  background: linear-gradient(90deg, rgba(0, 120, 212, 0.48) 0%, rgba(14, 165, 233, 0.24) 100%) !important;
+  border-color: #ffffff !important;
+  border-left: 4px solid #ffffff !important;
+  box-shadow: inset 0 0 0 2px #ffffff, 0 6px 20px rgba(14, 165, 233, 0.36) !important;
+}
+
+.live-fast .fast-btn.is-active,
+.player-channels .pc-toolbar-btn.is-active {
+  background: rgba(14, 165, 233, 0.28) !important;
+  border-color: var(--hw-sky-light) !important;
+}
+
+.live-fast .fast-btn.is-focused,
+.live-fast .fast-btn:hover,
+.live-info .live-fullscreen.is-focused,
+.player-channels .pc-toolbar-btn.is-focused {
+  background: var(--hw-grad-primary) !important;
+  border-color: #ffffff !important;
+  box-shadow: var(--hw-glow-azure) !important;
+}
+
+.player-channels .pc-header,
+.player-channels .pc-menu {
+  background: rgba(7, 12, 24, 0.97) !important;
+  border-color: var(--hw-border) !important;
+}
+
+.player-channels .pc-cat-badge {
+  background: rgba(14, 165, 233, 0.22) !important;
+  border: 1px solid rgba(56, 189, 248, 0.52) !important;
+}
+
+.player-channels .pc-channel-fav.is-focused,
+.pc-channel-fav.is-focused {
+  background: var(--hw-amber) !important;
+  color: #050811 !important;
+}
+
+.player-channels .pc-recent-chip.is-current {
+  border-color: var(--hw-sky-light) !important;
+}
+
+.pc-search-box {
+  background: rgba(10, 17, 32, 0.98) !important;
+  border: 1px solid var(--hw-sky-light) !important;
+}
+
+.pc-search-input.is-focused {
+  border-color: var(--hw-sky-light) !important;
+}
+
+.player-infobar,
+.player-vod-infobar {
+  background: linear-gradient(to top, rgba(6, 10, 20, 0.98) 0%, rgba(8, 14, 28, 0.8) 55%, rgba(8, 14, 28, 0) 100%) !important;
+}
+
+.vod-seek-progress,
+.pi-seek .bar,
+.du-progress-bar-fill {
+  background: linear-gradient(90deg, #0078d4 0%, #38bdf8 100%) !important;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.78) !important;
+}
+
+.vod-seek-thumb {
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.9), 0 0 16px rgba(56, 189, 248, 0.75) !important;
+}
+
+.vod-mode-badge {
+  color: #fde68a !important;
+  background: rgba(255, 185, 0, 0.16) !important;
+  border: 1px solid rgba(255, 185, 0, 0.55) !important;
+}
+
+.player-mode-hint {
+  background: rgba(7, 12, 24, 0.92) !important;
+  border: 2px solid var(--hw-sky-light) !important;
+}
+
+.player-mode-hint .pmh-title {
+  color: var(--hw-amber) !important;
+}
+
+/* --- 9. Modals, Filters, PlaySettings & PlaySettingView --------------------- */
+.dialog-playsettings-overlay,
+.dialog-addons-overlay,
+.dialog-url-kb-overlay,
+.player-categories,
+.catalog-filter-dialog {
+  background: rgba(4, 8, 17, 0.9) !important;
+  -webkit-backdrop-filter: blur(28px) !important;
+  backdrop-filter: blur(28px) !important;
+}
+
+.dialog-playsettings-box,
+.dialog-addons-box,
+.dialog-url-kb-box,
+.catalog-filter-box,
+.dialog-update-box {
+  background: var(--hw-glass-modal) !important;
+  border: 1px solid var(--hw-border) !important;
+  box-shadow: 0 32px 84px rgba(0, 0, 0, 0.96), 0 0 56px rgba(14, 165, 233, 0.16) !important;
+}
+
+.dps-header,
+.dps-footer {
+  background: rgba(11, 18, 35, 0.96) !important;
+}
+
+.player-playsetting-view.is-active {
+  background: linear-gradient(to top, rgba(6, 10, 20, 0.99) 0%, rgba(9, 15, 29, 0.96) 66%, rgba(12, 20, 38, 0.74) 88%, transparent 100%) !important;
+  border-top: 1px solid var(--hw-border) !important;
+}
+
+.psv-title {
+  border-left: 4px solid var(--hw-sky-light) !important;
+  color: #93c5fd !important;
+}
+
+.dps-btn.is-selected,
+.psv-btn.is-selected,
+.psv-season-btn.is-selected,
+.psv-ep-btn.is-selected,
+.psv-ep-btn.is-current,
+.psv-range-btn.is-selected,
+.pcat-tile.is-selected,
+.catalog-filter-chip.is-selected {
+  background: var(--hw-grad-soft) !important;
+  border: 2px solid var(--hw-sky-light) !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 16px rgba(14, 165, 233, 0.35) !important;
+}
+
+.dps-btn.is-focused,
+.dps-btn:hover,
+.psv-btn.is-focused,
+.psv-btn:hover {
+  background: var(--hw-grad-primary) !important;
+  border: 2px solid #ffffff !important;
+  outline: none !important;
+  color: #ffffff !important;
+  box-shadow: 0 0 0 2px #ffffff, 0 8px 24px rgba(14, 165, 233, 0.58) !important;
+  -webkit-transform: scale(1.03) !important;
+  transform: scale(1.03) !important;
+}
+
+.pcat-tile.is-focused,
+.pcat-tile:hover,
+.catalog-filter-chip.is-focused {
+  background: var(--hw-grad-primary) !important;
+  border: 2px solid #ffffff !important;
+  box-shadow: var(--hw-glow-azure) !important;
+}
+
+.dps-switch.is-on {
+  background: var(--hw-grad-primary) !important;
+  border-color: var(--hw-sky-light) !important;
+  box-shadow: 0 4px 14px rgba(14, 165, 233, 0.45) !important;
+}
+
+/* --- 10. Catalog Feedback Card (only color overrides, visibility intact) --- */
+.catalog-feedback {
+  background: rgba(9, 15, 29, 0.96) !important;
+  border-color: var(--hw-border-bright) !important;
+}
+
+.catalog-feedback-mark {
+  border-top-color: var(--hw-sky-light) !important;
+}
+
+.catalog-feedback-mark.is-error {
+  background: #ef4444 !important;
+}
+
+.catalog-feedback-retry {
+  background: var(--hw-grad-primary) !important;
+}
+
+.catalog-feedback-retry.is-focused {
+  box-shadow: 0 0 0 3px #ffffff, 0 8px 24px rgba(14, 165, 233, 0.55) !important;
+}

@@ -1,0 +1,277 @@
+================================================================================
+PLAN MAESTRO DE IMPLEMENTACION DESDE CERO: APP DE ESCRITORIO (RUST + TAURI v2)
+================================================================================
+
+Objetivo:
+Construir una aplicacion de escritorio nativa para Windows (y multiplataforma)
+desde cero usando Tauri v2 + backend en Rust puro + FFmpeg como sidecar,
+reimplementando el protocolo del portal, el rescate de sesiones por semillas,
+la resolucion DNS-over-HTTPS (DoH), el proxy local de medios y la interfaz UI.
+
+Arquitectura general:
+  [Frontend WebView2 (HTML/CSS/TS o React/Svelte + hls.js)]
+          |  invoke() (Tauri IPC)
+          v
+  [Backend Rust (src-tauri/src)]
+     ├── dns_doh.rs       (Resolucion DNS-over-HTTPS multi-proveedor + cache)
+     ├── portal_crypto.rs (3DES-EDE/ECB/PKCS7 + MD5 trace + headers)
+     ├── seeds.rs         (Pool de semillas, expiracion, rescate portal100024)
+     ├── portal_api.rs    (Activacion, catalogo, detalle, busqueda, resolve)
+     ├── tvplus.rs        (Scraper canales deportivos tvplusgratis.org)
+     ├── moviezone.rs     (Respaldo de catalogo lamovie.org/wp-api/v1)
+     ├── media_proxy.rs   (Servidor HTTP local Axum/Hyper para HLS/TS/MP4/SRT)
+     └── ffmpeg_relay.rs  (Gestor del sidecar ffmpeg.exe para HEVC/TS -> MP4)
+
+--------------------------------------------------------------------------------
+FASE 1: INICIALIZACION DEL PROYECTO TAURI v2 Y DEPENDENCIAS RUST
+--------------------------------------------------------------------------------
+1.1 Requisitos previos en la PC de desarrollo:
+    - Rust (rustup + toolchain stable-x86_64-pc-windows-msvc)
+    - Node.js (solo para compilar el frontend en desarrollo, el usuario final no lo usa)
+    - Visual Studio Build Tools (C++ desktop development) + WebView2 (ya en Win 10/11)
+
+1.2 Crear proyecto:
+    - `npm create tauri-app@latest` (elegir TypeScript + React/Svelte/Vanilla).
+    - Configurar `tauri.conf.json`:
+      * `productName`: "Hydra Launcher"
+      * `bundle.externalBin`: ["binaries/ffmpeg"] (para empaquetar ffmpeg.exe)
+      * `app.windows`: ventana 1280x720 o fullscreen adaptable.
+
+1.3 Crates de Rust recomendados (`src-tauri/Cargo.toml`):
+    - `tokio` (features: `full`) -> runtime async
+    - `reqwest` (features: `rustls-tls`, `json`) -> cliente HTTP/HTTPS
+      NOTA: configurar `danger_accept_invalid_certs(true)` donde el portal/CDN
+      use certificados rotativos y usar `.resolve(host, SocketAddr)` para
+      inyectar la IP resuelta por DoH manteniendo SNI y Host reales.
+    - `axum` + `tokio-util` (`io`) -> proxy local HTTP en `127.0.0.1:<puerto>`
+    - `des` + `cbc`/`ecb` + `block-padding` (o `openssl`) -> 3DES-EDE ECB PKCS7
+    - `base64`, `hex`, `md-5`, `uuid`, `rand` -> firma y codificacion
+    - `serde`, `serde_json` -> serializacion
+    - `regex`, `url` -> parseo de manifiestos HLS (`.m3u8`) y URLs
+    - `tauri-plugin-shell` (o `std::process::Command`) -> lanzar sidecar FFmpeg
+
+--------------------------------------------------------------------------------
+FASE 2: RESOLUCION DNS-OVER-HTTPS Y EVASION DE BLOQUEOS (`dns_doh.rs`)
+--------------------------------------------------------------------------------
+Por que es obligatorio:
+En varios paises/ISPs (Chile, Argentina, etc.) el DNS del operador (UDP 53)
+devuelve IPs falsas para los dominios del portal y de las CDNs.
+
+2.1 Pool de proveedores DoH por IP directa (sin usar DNS del sistema):
+    Replicar la lista de `dnsx.js`:
+    - Cloudflare: 1.1.1.1 / 1.0.0.1 (`cloudflare-dns.com/dns-query`)
+    - Google:     8.8.8.8 / 8.8.4.4 (`dns.google/resolve`)
+    - AdGuard:    94.140.14.14 / 94.140.15.15 (`dns.adguard-dns.com/resolve`)
+    - DNS.SB:     185.222.222.222 (`doh.dns.sb/dns-query`)
+    - NextDNS:    45.90.28.0 (`dns.nextdns.io/dns-query`)
+    - AliDNS:     223.5.5.5 (`dns.alidns.com/resolve`)
+    - LibreDNS / ControlD / dns0.eu como respaldo.
+
+2.2 Logica del modulo:
+    - Consultar varios proveedores en paralelo (`tokio::select!` / `join_all`)
+      con timeout corto (3-5 s).
+    - Cachear `hostname -> Vec<Ipv4Addr>` en memoria con TTL (ej. 10 min).
+    - Exponer funcion `resolve_ip(host) -> Ipv4Addr` y fallback estatico
+      (`STATIC_BOOTSTRAP`) si todos los DoH fallan temporalmente.
+    - Al crear clientes `reqwest::Client`, usar `.resolve(host, SocketAddr::new(ip, port))`
+      para conectar directo a la IP literal conservando TLS SNI y cabecera `Host`.
+
+--------------------------------------------------------------------------------
+FASE 3: CRIPTOGRAFIA Y TRANSPORTE DEL PORTAL (`portal_crypto.rs`)
+--------------------------------------------------------------------------------
+Constantes exactas extraidas de `magis.js`:
+  - KEY_HEX          = "db5ddfdb869cff5e1beffe1cd37fdadb4f7fdfcdde69dd5b" (24 bytes = 3DES-168)
+  - HOSTS            = ["edastu.udigkkrc.com", "brkhzs.udigkkrc.com",
+                        "mptec.dhkrxuzcy.com", "ftmrmy.jdfey0cd.com",
+                        "fuxok.nguvmqhpk.com", "eajmnp.hcgv1dt8.com",
+                        "hinumz.a878kkoyc.com", "krdwvd.swcaw7qx.com",
+                        "osuhk.m3x8o50te.com", "oogoy.f30c96w8.com"]
+  - PORTAL_CODE      = "masnew"
+  - APP_ID           = "com.android.msandroid"
+  - APK_VERSION      = "49920"
+  - SPKG_VER         = "2024-12-06 10:43:45_33_13_"
+  - CLIENT_META_SALT = "213f24ac-14b7-4c03-a209-383ead1b014f"
+  - SNTOKEN_SALT     = "ntFT65w6itH!lHCPw7D=@qnsFC5adD28"
+  - USER_AGENT       = "okhttp/3.12.12"
+  - UA_CDN           = "Ranger/4.9.4-17294ac0"
+  - FIXED_MAC        = "02:00:00:00:00:00"
+  - FIXED_RESERVE1   = "583442714b345572434a4d5769637461545a735936413d3d"
+  - FIXED_DRM_ID     = "0iSGEyv2EqiS/nqI/I3hqdu12irw5Q3/uqrWvRFx9bM="
+
+3.1 Cifrado de peticiones (`encrypt_body`):
+    1. Serializar JSON del payload a UTF-8.
+    2. Cifrar con **3DES-EDE (Triple DES) en modo ECB con padding PKCS7**
+       usando los 24 bytes de `KEY_HEX`.
+    3. Codificar el resultado binario a **Base64** (ASCII).
+    4. Codificar ese string Base64 a **Hexadecimal** en minusculas.
+       (Formato final enviado en el body POST: `hex(base64(3des_ecb_pkcs7(json)))`).
+
+3.2 Descifrado de respuestas (`decrypt_blob`):
+    1. Parsear la respuesta JSON del portal (si viene cifrada en campo/texto).
+    2. Decodificar `hex -> ascii(base64) -> bytes`.
+    3. Descifrar con **3DES-EDE / ECB / PKCS7** usando `KEY_HEX` -> JSON UTF-8.
+
+3.3 Cabeceras HTTP obligatorias en cada `POST /api/portalCore/<endpoint>`:
+    - Generar `trace_id = UUIDv4::new_v4().to_string()`.
+    - Calcular `client_meta = md5(trace_id + CLIENT_META_SALT)` en hex.
+    - Headers:
+      * `apk`: `APP_ID`
+      * `apkVer`: `APK_VERSION`
+      * `spkgVer`: `SPKG_VER`
+      * `X-Request-Trace`: `trace_id`
+      * `X-Client-Meta`: `client_meta`
+      * `User-Agent`: `USER_AGENT`
+      * `Content-Type`: `application/json;charset=utf-8`
+    - Rotar por `HOSTS` (HTTPS primero; si falla pila TLS, probar siguiente host).
+
+--------------------------------------------------------------------------------
+FASE 4: IDENTIDAD, ACTIVACION Y RESCATE POR SEMILLAS (`seeds.rs`)
+--------------------------------------------------------------------------------
+4.1 Activacion normal (pais no bloqueado):
+    1. Generar `sn` de dispositivo aleatorio (o persistente en disco en `app_data_dir`)
+       + `snToken = md5(...)` usando `SNTOKEN_SALT` (ver funcion exacta en `magis.js`).
+    2. Llamar `POST /api/portalCore/v3/snToken`.
+    3. Llamar `POST /api/portalCore/v8/active` con `DEVICE_FIXED` + `FINGERPRINT_FIXED`
+       para recibir `{ userId, userToken }`.
+    4. Guardar sesion en memoria y archivo local (`session.json` en `app_data_dir`).
+
+4.2 Rescate por semillas (cuando responde error regional `portal100024` o caduca):
+    1. Fuentes de semillas (en orden de prioridad):
+       a) Endpoint Kino: `GET https://x.xkplugins.site/seed` con header
+          `Authorization: Bearer <KINO_BEARER_DEFAULT>` (`UPdTgzYTsjit9K1MvT_KbCMnXOLOXeeWn3fYzluESfY`).
+       b) Pool remoto JSON (si mantienes un repo/servidor de semillas).
+       c) Archivo embebido `seeds-fallback.json` dentro del binario (`include_str!`).
+    2. Cada semilla contiene `{ userId, userToken, sn, exp, ... }`.
+    3. Filtrar semillas cuya expiracion (`exp * 1000`) tenga al menos 5 min de vida.
+    4. Guardar lista negra temporal (`dead_seeds`) para marcar las que devuelvan
+       `aaa100027`, `aaa100028`, `aaa100080`, `aaa100082`, `aaa100083`, `portal200001`.
+    5. Si una llamada de catalogo/reproduccion falla con `portal100024` o sesion muerta,
+       rotar automaticamente a otra semilla viva (hasta 3 intentos).
+
+--------------------------------------------------------------------------------
+FASE 5: ENDPOINTS DE CONTENIDO EN `portal_api.rs` (+ RESPALDOS)
+--------------------------------------------------------------------------------
+Implementar llamadas tipadas sobre el transporte de la Fase 3:
+
+5.1 Catalogo y descubrimiento:
+    - `getNextColumns`: `{ columnCode, pageNum, pageSize: 60, version: "" }`
+      donde `columnCode` es uno de:
+      * `masnew_featured` (Destacado)
+      * `masnew_movies`   (Peliculas)
+      * `masnew_series`   (Series)
+      * `masnew_anime`    (Anime)
+      * `masnew_kids`     (Infantil)
+      * `masnew_free`     (Gratis)
+    - Enriquecimiento opcional por busquedas semilla (`2026`, `2025`, `disney`, etc.).
+    - Normalizar cada item a un struct Rust comun (`MediaItem`: id, title, poster,
+      backdrop, year, rating, type [movie|teleplay], row, category).
+
+5.2 Busqueda y detalle:
+    - `v3/searchByName`: busqueda paginada por texto.
+    - `v4/getItemData`: sinopsis, reparto, generos, temporadas, lista de episodios,
+      recomendaciones y pistas de audio/subtitulos disponibles.
+
+5.3 Resolucion de URLs de reproduccion VOD:
+    - `v15/getSlbInfo` (fallback `v14/getSlbInfo`) para obtener nodos CDN/SLB.
+    - `v10/startPlayVOD`: devuelve la URL del video (`.m3u8`, `.mp4` o `.ts`),
+      headers requeridos por el CDN (`User-Agent: Ranger/...`, etc.), codec
+      (H.264 o HEVC) y lista de subtitulos `.srt`.
+
+5.4 TV en vivo:
+    - `v6/getLiveData` (categorias y lista de canales con logos y `channelCode`).
+    - `v4/startPlayLive`: `{ channelCode, type: "1" }` -> URL `.m3u8` + headers.
+    - Canales deportivos extra (`tvplus.rs`): scraping ligero de `tvplusgratis.org`
+      por DoH + cache de token (~10 min).
+    - Soporte de listas M3U externas guardadas localmente en `app_data_dir`.
+    - Respaldo de catalogo VOD (`moviezone.rs`): `https://lamovie.org/wp-api/v1`
+      si el portal principal tarda >6 s o esta caido.
+
+--------------------------------------------------------------------------------
+FASE 6: PROXY LOCAL DE MEDIOS (`media_proxy.rs`) Y REPLAY/FFMPEG (`ffmpeg_relay.rs`)
+--------------------------------------------------------------------------------
+Por que es indispensable en Tauri (WebView2):
+WebView2 bloquea peticiones con headers personalizados desde `<video>`, aplica
+CORS estricto sobre `.m3u8`/`.srt` y no decodifica MPEG-TS ni HEVC en PC sin
+extensiones pagas de Windows.
+
+6.1 Servidor HTTP local en `127.0.0.1:0` (puerto aleatorio libre al arrancar):
+    Rutas minimas:
+    - `GET /media/<token>/stream.m3u8` -> descarga manifiesto del CDN (por DoH),
+      reescribe URLs de segmentos a `/hls/<token>/<base64url>` y agrega headers CORS
+      (`Access-Control-Allow-Origin: *`).
+      IMPORTANTE para TV en vivo: renumerar `#EXT-X-MEDIA-SEQUENCE` de forma
+      monotonica por URI de segmento (en canales 24/7 y en vivo) para evitar que
+      los saltos entre replicas del CDN congelen el reproductor.
+    - `GET /hls/<token>/<b64>` -> descarga segmento del CDN con `UA_CDN` + headers
+      del `resolve` + retry con SNI respaldo (`cachefly.net`) si hay bloqueo DPI.
+    - `GET /media/<token>/stream.mp4` -> proxy HTTP transparente con soporte de
+      `Range` (bytes=...) para permitir adelantar/retroceder en MP4 directos.
+    - `GET /sub/<token>.srt` -> descarga subtitulo y opcionalmente lo convierte
+      a WebVTT (`.vtt`) para `<track>` HTML5 nativo en WebView2.
+
+6.2 Integracion del sidecar `ffmpeg.exe` (`ffmpeg_relay.rs`):
+    Cuando un stream VOD llega en `.ts` (MPEG-TS) o usa codec `HEVC / H.265`:
+    - Exponer ruta `GET /relay/<token>.mp4?start=<s>&a=<audio_idx>` en el proxy.
+    - Al recibir la peticion, Rust lanza `ffmpeg.exe` como proceso hijo leyendo
+      del proxy local (`http://127.0.0.1:<port>/media/<token>/stream.ts`) o directo:
+      * Si es H.264 en TS -> remux rapido sin recodificar:
+        `-c:v copy -c:a aac -movflags frag_keyframe+empty_moov+default_base_moof -f mp4 pipe:1`
+      * Si es HEVC/H.265 -> transcodificacion ligera en tiempo real:
+        `-c:v libx264 -preset ultrafast -tune zerolatency -crf 23 -pix_fmt yuv420p -c:a aac -f mp4 pipe:1`
+      * Si se pasa `start=<s>` -> agregar `-ss <s>` antes de `-i` para seek instantaneo.
+    - Hacer streaming de `stdout` (`pipe:1`) directo al response HTTP de Axum.
+    - Al cerrar la pestana/reproductor o cambiar de video, matar el proceso `ffmpeg`
+      activo (`child.kill()`) para evitar procesos huerfanos y consumo de CPU/RAM.
+
+--------------------------------------------------------------------------------
+FASE 7: COMANDOS TAURI, INTERFAZ Y REPRODUCTOR EN EL FRONTEND
+--------------------------------------------------------------------------------
+7.1 Comandos IPC en `src-tauri/src/main.rs` (`#[tauri::command]`):
+    - `init_session()` -> prewarm de sesion + estado de red
+    - `get_home(root: String, page: u32)` -> filas y banner
+    - `search_catalog(query: String, page: u32)`
+    - `get_detail(content_id: String)` -> ficha + temporadas + episodios
+    - `resolve_vod(content_id, series_id, episode, mode, audio_track)` ->
+      devuelve URL local `http://127.0.0.1:<port>/media/...` o `/relay/...` + subtitulos
+    - `get_live_categories()` / `get_live_channels(column_id, page)`
+    - `resolve_live(channel_code, stream_url)` -> devuelve URL `.m3u8` local
+    - `stop_playback()` -> mata FFmpeg activo y aborta conexiones upstream
+    - `get_diagnostics()` -> estado DoH, sesion, semilla activa y proxy
+
+7.2 Frontend (React/Svelte/Vanilla TS):
+    - Pantallas: Inicio (con rieles horizontales), Detalle (sinopsis + episodios),
+      Buscador, TV en Vivo (lista lateral + filtros + favoritos en SQLite/JSON),
+      Configuracion y Diagnostico.
+    - Reproductor:
+      * Elemento `<video>` + `hls.js` para URLs `.m3u8` (TV en vivo y HLS VOD).
+      * `<video src="http://127.0.0.1:<port>/relay/...">` para fMP4 de FFmpeg.
+      * Seekbar personalizado cuando usa FFmpeg relay (reinicia `/relay/...?start=X`
+        porque los fMP4 en streaming no tienen duracion buscable por `Range`).
+      * Soporte de mouse, teclado (flechas, Enter, Esc, Espacio) y Gamepad API.
+
+--------------------------------------------------------------------------------
+FASE 8: COMPILACION Y DISTRIBUCION PORTABLE / INSTALADOR
+--------------------------------------------------------------------------------
+8.1 Binario FFmpeg:
+    - Colocar `ffmpeg-x86_64-pc-windows-msvc.exe` (build estatico essentials) en
+      `src-tauri/binaries/` siguiendo la convencion de nombres de Tauri.
+
+8.2 Build de produccion:
+    - Ejecutar `npm run tauri build`.
+    - Genera automaticamente:
+      * Ejecutable directo (`Hydra Launcher.exe`)
+      * Instalador ligero NSIS (`Hydra Launcher_setup.exe`) y `.msi`
+    - El usuario final instala con un doble clic:
+      * NO necesita Node.js
+      * NO necesita Python
+      * NO necesita Google Chrome instalado (usa WebView2 del sistema)
+      * NO necesita descargar FFmpeg aparte.
+
+8.3 Orden recomendado de desarrollo (para avanzar sin bloquearte):
+    Paso 1: Portar `portal_crypto.rs` + `dns_doh.rs` y probar `v8/active` en un test Rust.
+    Paso 2: Agregar `seeds.rs` y probar `getNextColumns` + `v4/getItemData` en consola.
+    Paso 3: Levantar `media_proxy.rs` (Axum) y probar `v10/startPlayVOD` + `v4/startPlayLive`
+            abriendo la URL local resultante en VLC o `<video>`.
+    Paso 4: Conectar `ffmpeg_relay.rs` para streams `.ts` / `HEVC`.
+    Paso 5: Construir la UI en Tauri conectada a los `#[tauri::command]`.
+================================================================================
