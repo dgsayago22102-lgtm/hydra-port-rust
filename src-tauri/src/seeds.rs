@@ -375,14 +375,21 @@ impl SeedManager {
             }
         }
 
+        fresh.sort_by(|a, b| b.exp.unwrap_or(0).cmp(&a.exp.unwrap_or(0)));
+        if fresh.len() > 24 {
+            fresh[..24].shuffle(&mut rand::thread_rng());
+        } else {
+            fresh.shuffle(&mut rand::thread_rng());
+        }
+
         let mut combined = if fresh.len() >= SEED_MAX {
             fresh
         } else {
+            stale.shuffle(&mut rand::thread_rng());
             fresh.extend(stale);
             fresh
         };
 
-        combined.shuffle(&mut rand::thread_rng());
         combined.truncate(SEED_MAX);
 
         *self.pool.write().await = combined.clone();
@@ -522,7 +529,9 @@ impl SeedManager {
         if candidates.is_empty() {
             return None;
         }
-        candidates.shuffle(&mut rand::thread_rng());
+        candidates.sort_by(|a, b| b.exp.unwrap_or(0).cmp(&a.exp.unwrap_or(0)));
+        let top_len = candidates.len().min(16);
+        candidates[..top_len].shuffle(&mut rand::thread_rng());
         candidates
             .into_iter()
             .find(|s| !tried.contains(&Self::seed_identity(s)))

@@ -13,6 +13,7 @@ const CACHE_TTL_MS: u64 = 300_000;
 #[derive(Clone)]
 pub struct MovieZoneClient {
     cache: Arc<RwLock<HashMap<String, (u64, Value)>>>,
+    item_cache: Arc<RwLock<HashMap<String, Value>>>,
 }
 
 impl Default for MovieZoneClient {
@@ -25,6 +26,7 @@ impl MovieZoneClient {
     pub fn new() -> Self {
         Self {
             cache: Arc::new(RwLock::new(HashMap::new())),
+            item_cache: Arc::new(RwLock::new(HashMap::new())),
         }
     }
 
@@ -46,7 +48,45 @@ impl MovieZoneClient {
         self.cache.write().await.insert(key, (now_ms(), val));
     }
 
-    async fn fetch_text(dns: &DnsDoh, target_url: &str, referer: Option<&str>) -> Result<String, String> {
+    async fn remember_items(&self, items: &[Value]) {
+        let mut guard = self.item_cache.write().await;
+        if guard.len() > 400 {
+            guard.clear();
+        }
+        for item in items {
+            if let Some(id) = item.get("id").and_then(|v| v.as_str()) {
+                if !id.is_empty() {
+                    guard.insert(id.to_string(), item.clone());
+                }
+            }
+        }
+    }
+
+    fn decode_entities(s: &str) -> String {
+        s.replace("&amp;", "&")
+            .replace("&#038;", "&")
+            .replace("&#38;", "&")
+            .replace("&quot;", "\"")
+            .replace("&#039;", "'")
+            .replace("&#39;", "'")
+            .replace("&apos;", "'")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+    }
+
+    fn origin_of(raw_url: &str) -> String {
+        if let Ok(u) = url::Url::parse(raw_url) {
+            if let Some(host) = u.host_str() {
+                return match u.port() {
+                    Some(p) => format!("{}://{}:{}", u.scheme(), host, p),
+                    None => format!("{}://{}", u.scheme(), host),
+                };
+            }
+        }
+        "https://vimeos.net".to_string()
+    }
+
+    async fn build_client_for_url(dns: &DnsDoh, target_url: &str) -> Result<reqwest::Client, String> {
         let parsed = url::Url::parse(target_url).map_err(|e| e.to_string())?;
         let host = parsed.host_str().unwrap_or("").to_string();
         let port = parsed
@@ -57,8 +97,15 @@ impl MovieZoneClient {
         } else {
             host.clone()
         };
+        dns.build_pinned_client(&host, &ip, port, 12_000, true).await
+    }
 
-        let client = dns.build_pinned_client(&host, &ip, port, 12_000, true).await?;
+    async fn fetch_text_with_cookies(
+        dns: &DnsDoh,
+        target_url: &str,
+        referer: Option<&str>,
+    ) -> Result<(String, String), String> {
+        let client = Self::build_client_for_url(dns, target_url).await?;
         let mut req = client
             .get(target_url)
             .header("User-Agent", USER_AGENT)
@@ -71,7 +118,51 @@ impl MovieZoneClient {
         if !resp.status().is_success() {
             return Err(format!("HTTP {} en {}", resp.status().as_u16(), target_url));
         }
+        let mut cookies = Vec::new();
+        for hv in resp.headers().get_all(reqwest::header::SET_COOKIE).iter() {
+            if let Ok(s) = hv.to_str() {
+                if let Some(pair) = s.split(';').next() {
+                    let trimmed = pair.trim();
+                    if !trimmed.is_empty() && trimmed.contains('=') {
+                        cookies.push(trimmed.to_string());
+                    }
+                }
+            }
+        }
+        let body = resp.text().await.map_err(|e| e.to_string())?;
+        Ok((body, cookies.join("; ")))
+    }
+
+    async fn post_form(
+        dns: &DnsDoh,
+        target_url: &str,
+        form_body: String,
+        referer: &str,
+        origin: &str,
+        cookie: &str,
+    ) -> Result<String, String> {
+        let client = Self::build_client_for_url(dns, target_url).await?;
+        let mut req = client
+            .post(target_url)
+            .header("User-Agent", USER_AGENT)
+            .header("Accept", "text/html,application/xhtml+xml,*/*")
+            .header("Accept-Language", "es-ES,es;q=0.9,en;q=0.8")
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .header("Referer", referer)
+            .header("Origin", origin);
+        if !cookie.is_empty() {
+            req = req.header("Cookie", cookie);
+        }
+        let resp = req.body(form_body).send().await.map_err(|e| e.to_string())?;
+        if !resp.status().is_success() {
+            return Err(format!("HTTP {} en POST {}", resp.status().as_u16(), target_url));
+        }
         resp.text().await.map_err(|e| e.to_string())
+    }
+
+    async fn fetch_text(dns: &DnsDoh, target_url: &str, referer: Option<&str>) -> Result<String, String> {
+        let (body, _) = Self::fetch_text_with_cookies(dns, target_url, referer).await?;
+        Ok(body)
     }
 
     async fn fetch_json(dns: &DnsDoh, target_url: &str) -> Result<Value, String> {
@@ -204,6 +295,9 @@ impl MovieZoneClient {
         };
         let key = format!("home:{}:{}", cat, page);
         if let Some(hit) = self.get_cache(&key).await {
+            if let Some(arr) = hit.as_array() {
+                self.remember_items(arr).await;
+            }
             return Ok(json!({ "root": cat, "pageNum": page, "items": hit, "cached": true }));
         }
         let u = format!(
@@ -220,6 +314,7 @@ impl MovieZoneClient {
             .iter()
             .filter_map(|p| Self::to_catalog_item(p, &cat, row_title))
             .collect();
+        self.remember_items(&items).await;
         self.set_cache(key, Value::Array(items.clone())).await;
         Ok(json!({ "root": cat, "pageNum": page, "items": items, "cached": false }))
     }
@@ -232,6 +327,9 @@ impl MovieZoneClient {
         let page = page_num.max(1);
         let key = format!("search:{}:{}", q.to_lowercase(), page);
         if let Some(hit) = self.get_cache(&key).await {
+            if let Some(arr) = hit.as_array() {
+                self.remember_items(arr).await;
+            }
             return Ok(json!({ "items": hit, "cached": true }));
         }
         let enc: String = url::form_urlencoded::byte_serialize(q.as_bytes()).collect();
@@ -269,6 +367,7 @@ impl MovieZoneClient {
             }
         }
         let total = items.len();
+        self.remember_items(&items).await;
         self.set_cache(key, Value::Array(items.clone())).await;
         Ok(json!({ "items": items, "total": total, "cached": false }))
     }
@@ -285,6 +384,8 @@ impl MovieZoneClient {
     pub async fn detail(&self, dns: &DnsDoh, content_id: &str) -> Result<Value, String> {
         let (post_type, post_id) = Self::parse_id(content_id);
         let is_series = matches!(post_type.as_str(), "tvshows" | "animes" | "novels" | "ep");
+        let cached = self.item_cache.read().await.get(content_id).cloned();
+
         if is_series {
             let ep_url = format!(
                 "{}/single/episodes/list?_id={}&season=1&page=1&postsPerPage=100",
@@ -340,41 +441,52 @@ impl MovieZoneClient {
                     "seriesId": content_id
                 }));
             }
-            let title = posts
-                .first()
-                .and_then(|p| p.get("title"))
-                .and_then(|v| v.as_str())
-                .unwrap_or("Serie MovieZone");
-            Ok(json!({
-                "item": {
+
+            let mut item = cached.unwrap_or_else(|| {
+                let fallback_title = posts
+                    .first()
+                    .and_then(|p| p.get("title"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("Serie MovieZone");
+                json!({
                     "id": content_id,
-                    "title": title,
-                    "name": title,
+                    "title": fallback_title,
+                    "name": fallback_title,
                     "kind": "serie",
                     "type": "teleplay",
                     "category": "series",
-                    "episodes": episodes,
-                    "seasons": seasons,
                     "source": "moviezone",
                     "portal": false
-                },
+                })
+            });
+            if let Some(obj) = item.as_object_mut() {
+                obj.insert("episodes".into(), json!(episodes));
+                obj.insert("seasons".into(), json!(seasons));
+            }
+            Ok(json!({
+                "item": item,
                 "episodes": episodes,
                 "seasons": seasons
             }))
         } else {
-            Ok(json!({
-                "item": {
+            let mut item = cached.unwrap_or_else(|| {
+                json!({
                     "id": content_id,
                     "title": "Película MovieZone",
                     "name": "Película MovieZone",
                     "kind": "película",
                     "type": "movie",
                     "category": "movies",
-                    "episodes": [],
-                    "seasons": [],
                     "source": "moviezone",
                     "portal": false
-                },
+                })
+            });
+            if let Some(obj) = item.as_object_mut() {
+                obj.insert("episodes".into(), json!([]));
+                obj.insert("seasons".into(), json!([]));
+            }
+            Ok(json!({
+                "item": item,
                 "episodes": [],
                 "seasons": []
             }))
@@ -438,6 +550,166 @@ impl MovieZoneClient {
         Some(unpacked.to_string())
     }
 
+    fn extract_subtitles(code: &str) -> Vec<Value> {
+        let mut subs = Vec::new();
+        let Ok(re) = Regex::new(r#"file:\s*["'](https?://[^"']+\.vtt[^"']*)["'][^}]*label:\s*["']([^"']+)["']"#) else {
+            return subs;
+        };
+        for caps in re.captures_iter(code) {
+            if subs.len() >= 10 {
+                break;
+            }
+            let url = caps.get(1).map(|m| m.as_str()).unwrap_or("");
+            let label = caps.get(2).map(|m| m.as_str()).unwrap_or("Español");
+            let lower = label.to_ascii_lowercase();
+            let lang = if lower.contains("span") || lower.contains("es") {
+                "es"
+            } else {
+                "en"
+            };
+            if !url.is_empty() {
+                subs.push(json!({
+                    "lang": lang,
+                    "url": url,
+                    "format": "vtt"
+                }));
+            }
+        }
+        subs
+    }
+
+    fn extract_xvs_playback(html: &str) -> Option<(String, Option<String>)> {
+        let guard_re = Regex::new(r"(?s)XVSPlaybackGuard\.create\(\s*(\{.*?\})\s*\)").ok()?;
+        for caps in guard_re.captures_iter(html) {
+            if let Some(raw_json) = caps.get(1).map(|m| m.as_str()) {
+                if let Ok(val) = serde_json::from_str::<Value>(raw_json) {
+                    let url = val.get("url").and_then(|v| v.as_str()).unwrap_or("").trim();
+                    if url.starts_with("http://") || url.starts_with("https://") {
+                        let cred = val
+                            .get("credential")
+                            .and_then(|v| v.as_str())
+                            .map(|s| s.trim().to_string())
+                            .filter(|s| !s.is_empty());
+                        return Some((url.to_string(), cred));
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    fn extract_playback_form(html: &str, base_url: &str) -> Option<(String, String)> {
+        let form_re = Regex::new(r#"(?is)<form\b([^>]*)>(.*?)</form>"#).ok()?;
+        let action_re = Regex::new(r#"(?is)\baction\s*=\s*["']([^"']*)["']"#).ok()?;
+        let input_re = Regex::new(r#"(?is)<input\b([^>]+)>"#).ok()?;
+        let name_re = Regex::new(r#"(?is)\bname\s*=\s*(?:"([^"]*)"|'([^']*)')"#).ok()?;
+        let val_re = Regex::new(r#"(?is)\bvalue\s*=\s*(?:"([^"]*)"|'([^']*)')"#).ok()?;
+
+        for form_caps in form_re.captures_iter(html) {
+            let attrs = form_caps.get(1).map(|m| m.as_str()).unwrap_or("");
+            let body = form_caps.get(2).map(|m| m.as_str()).unwrap_or("");
+            let is_playback = attrs.to_ascii_lowercase().contains("playback")
+                || body.contains("pg_challenge")
+                || body.contains("pg_credential");
+            if !is_playback {
+                continue;
+            }
+
+            let raw_action = action_re
+                .captures(attrs)
+                .and_then(|c| c.get(1))
+                .map(|m| Self::decode_entities(m.as_str()))
+                .unwrap_or_default();
+            let post_url = if raw_action.is_empty() {
+                base_url.to_string()
+            } else {
+                url::Url::parse(base_url)
+                    .and_then(|u| u.join(&raw_action))
+                    .map(|u| u.to_string())
+                    .unwrap_or_else(|_| base_url.to_string())
+            };
+
+            let mut ser = url::form_urlencoded::Serializer::new(String::new());
+            let mut count = 0usize;
+            for inp in input_re.captures_iter(body) {
+                let iattrs = inp.get(1).map(|m| m.as_str()).unwrap_or("");
+                let name = name_re
+                    .captures(iattrs)
+                    .and_then(|c| c.get(1).or_else(|| c.get(2)))
+                    .map(|m| Self::decode_entities(m.as_str()))
+                    .unwrap_or_default();
+                if name.is_empty() {
+                    continue;
+                }
+                let value = val_re
+                    .captures(iattrs)
+                    .and_then(|c| c.get(1).or_else(|| c.get(2)))
+                    .map(|m| Self::decode_entities(m.as_str()))
+                    .unwrap_or_default();
+                ser.append_pair(&name, &value);
+                count += 1;
+            }
+            if count > 0 {
+                return Some((post_url, ser.finish()));
+            }
+        }
+        None
+    }
+
+    async fn resolve_vimeos(&self, dns: &DnsDoh, v_url: &str) -> Option<Value> {
+        let (html, cookie) = Self::fetch_text_with_cookies(dns, v_url, Some("https://lamovie.org/"))
+            .await
+            .ok()?;
+        let v_origin = Self::origin_of(v_url);
+
+        let build_result = |stream_url: String, cred: Option<String>, sub_source: &str| {
+            let mut hdrs = serde_json::Map::new();
+            hdrs.insert("Referer".into(), json!(format!("{}/", v_origin)));
+            hdrs.insert("Origin".into(), json!(v_origin));
+            hdrs.insert("User-Agent".into(), json!(USER_AGENT));
+            if let Some(c) = cred {
+                hdrs.insert("X-XVS-Playback".into(), json!(c));
+            }
+            let subs = Self::extract_subtitles(sub_source);
+            json!({
+                "url": stream_url,
+                "mime": "application/vnd.apple.mpegurl",
+                "headers": Value::Object(hdrs),
+                "subtitles": subs,
+                "duration": 0,
+                "isHls": true,
+                "source": "moviezone"
+            })
+        };
+
+        if let Some((stream_url, cred)) = Self::extract_xvs_playback(&html) {
+            return Some(build_result(stream_url, cred, &html));
+        }
+
+        if let Some((post_url, form_body)) = Self::extract_playback_form(&html, v_url) {
+            if let Ok(post_html) = Self::post_form(dns, &post_url, form_body, v_url, &v_origin, &cookie).await {
+                if let Some((stream_url, cred)) = Self::extract_xvs_playback(&post_html) {
+                    return Some(build_result(stream_url, cred, &post_html));
+                }
+                if let Some(unpacked) = Self::unpack_dean_edwards(&post_html) {
+                    let m3u8_re = Regex::new(r#"file:\s*["'](https?://[^"']+\.m3u8[^"']*)["']"#).ok()?;
+                    if let Some(cap) = m3u8_re.captures(&unpacked) {
+                        return Some(build_result(cap[1].to_string(), None, &unpacked));
+                    }
+                }
+            }
+        }
+
+        if let Some(unpacked) = Self::unpack_dean_edwards(&html) {
+            let m3u8_re = Regex::new(r#"file:\s*["'](https?://[^"']+\.m3u8[^"']*)["']"#).ok()?;
+            if let Some(cap) = m3u8_re.captures(&unpacked) {
+                return Some(build_result(cap[1].to_string(), None, &unpacked));
+            }
+        }
+
+        None
+    }
+
     pub async fn resolve(
         &self,
         dns: &DnsDoh,
@@ -488,7 +760,7 @@ impl MovieZoneClient {
             .iter()
             .filter_map(|e| e.get("url").and_then(|v| v.as_str()))
             .filter(|u| !u.contains("embed.html?v=1"))
-            .map(|u| u.to_string())
+            .map(|u| Self::decode_entities(u))
             .collect();
 
         valid.sort_by_key(|u| {
@@ -499,14 +771,13 @@ impl MovieZoneClient {
             }
         });
 
-        let m3u8_re = Regex::new(r#"file:\s*["'](https?://[^"']+\.m3u8[^"']*)["']"#).unwrap();
-        let iframe_re = Regex::new(r#"<iframe[^>]+src=["'](https?://[^"']+)["']"#).unwrap();
+        let iframe_re = Regex::new(r#"(?i)<iframe[^>]+src=["'](https?://[^"']+)["']"#).unwrap();
 
         for embed_url in valid {
             let target = if embed_url.contains("videoapp.zip") {
                 if let Ok(html) = Self::fetch_text(dns, &embed_url, Some("https://lamovie.org/")).await {
                     if let Some(cap) = iframe_re.captures(&html) {
-                        cap[1].to_string()
+                        Self::decode_entities(&cap[1])
                     } else {
                         continue;
                     }
@@ -519,23 +790,8 @@ impl MovieZoneClient {
                 continue;
             };
 
-            if let Ok(html) = Self::fetch_text(dns, &target, Some("https://lamovie.org/")).await {
-                if let Some(unpacked) = Self::unpack_dean_edwards(&html) {
-                    if let Some(cap) = m3u8_re.captures(&unpacked) {
-                        return Ok(json!({
-                            "url": &cap[1],
-                            "mime": "application/vnd.apple.mpegurl",
-                            "headers": {
-                                "Referer": "https://vimeos.net/",
-                                "User-Agent": USER_AGENT
-                            },
-                            "subtitles": [],
-                            "duration": 0,
-                            "isHls": true,
-                            "source": "moviezone"
-                        }));
-                    }
-                }
+            if let Some(resolved) = self.resolve_vimeos(dns, &target).await {
+                return Ok(resolved);
             }
         }
 

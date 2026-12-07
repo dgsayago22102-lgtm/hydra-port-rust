@@ -132,7 +132,7 @@ const LIVE_SALT: [u8; 21] = [
 fn live_digest_hex(data: &[u8]) -> String {
     let mut state: [u32; 4] = [1732584193, 4023233417, 2562383102, 271733878];
     let len = data.len();
-    let pad_zeros = (56usize.wrapping_sub((len + 1) % 64) + 64) % 64;
+    let pad_zeros = (120 - ((len + 1) % 64)) % 64;
     let total_len = len + 1 + pad_zeros + 8;
     let mut buf = vec![0u8; total_len];
     buf[..len].copy_from_slice(data);

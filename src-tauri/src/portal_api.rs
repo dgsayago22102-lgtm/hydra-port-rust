@@ -22,7 +22,7 @@ const SEARCH_TTL_MS: u64 = 180_000;
 const SLB_TTL_MS: u64 = 300_000;
 const PLAY_TTL_MS: u64 = 60_000;
 const LIVE_RESOLVE_CACHE_MS: u64 = 120_000;
-const SEED_RESCUE_ROUNDS: usize = 3;
+const SEED_RESCUE_ROUNDS: usize = 8;
 
 #[derive(Clone)]
 pub struct PortalApi {
@@ -177,7 +177,7 @@ impl PortalApi {
 
             for scheme in ["https", "http"] {
                 let port = if scheme == "https" { 443 } else { 80 };
-                let Ok(client) = self.dns.build_pinned_client(&host, &ip, port, 6000, true).await else {
+                let Ok(client) = self.dns.build_pinned_client(&host, &ip, port, 3500, true).await else {
                     continue;
                 };
                 let url = format!("{}://{}/api/portalCore/{}", scheme, host, endpoint);
@@ -778,7 +778,7 @@ impl PortalApi {
             Ok::<Vec<Value>, String>(items)
         };
 
-        match tokio::time::timeout(std::time::Duration::from_secs(7), portal_fut).await {
+        match tokio::time::timeout(std::time::Duration::from_secs(12), portal_fut).await {
             Ok(Ok(items)) if !items.is_empty() => {
                 self.tree_cache
                     .write()
@@ -1203,12 +1203,50 @@ impl PortalApi {
         let play_data = match self.load_play(content_id, series_id).await {
             Ok(d) => d,
             Err(orig_err) => {
-                if let Some(item) = self.item_cache.read().await.get(content_id).cloned() {
-                    let title = item.get("title").and_then(|v| v.as_str()).unwrap_or("");
-                    if let Ok(search_res) = self.moviezone.search(&self.dns, title, 1).await {
-                        if let Some(first_id) = search_res.pointer("/items/0/id").and_then(|v| v.as_str()) {
-                            if let Ok(mz) = self.moviezone.resolve(&self.dns, first_id, None).await {
-                                return Ok(mz);
+                let cached_item = {
+                    let guard = self.item_cache.read().await;
+                    guard
+                        .get(content_id)
+                        .cloned()
+                        .or_else(|| {
+                            if !series_id.is_empty() {
+                                guard.get(series_id).cloned()
+                            } else {
+                                None
+                            }
+                        })
+                };
+                if let Some(item) = cached_item {
+                    let raw_title = item
+                        .get("title")
+                        .or_else(|| item.get("name"))
+                        .or_else(|| item.get("alias"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("");
+                    let title = Regex::new(r"\s*\(\d{4}\)\s*")
+                        .ok()
+                        .map(|re| re.replace_all(raw_title, "").trim().to_string())
+                        .unwrap_or_else(|| raw_title.trim().to_string());
+                    if !title.is_empty() {
+                        if let Ok(search_res) = self.moviezone.search(&self.dns, &title, 1).await {
+                            if let Some(cand) = search_res.pointer("/items/0") {
+                                let cid = cand.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                                let ctype = cand.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                                let ckind = cand.get("kind").and_then(|v| v.as_str()).unwrap_or("");
+                                if !cid.is_empty() && (ctype == "teleplay" || ckind == "serie") {
+                                    if let Ok(det) = self.moviezone.detail(&self.dns, cid).await {
+                                        if let Some(ep_id) = det.pointer("/episodes/0/id").and_then(|v| v.as_str()) {
+                                            if let Ok(mz) = self.moviezone.resolve(&self.dns, ep_id, Some(cid)).await {
+                                                return Ok(mz);
+                                            }
+                                        }
+                                    }
+                                }
+                                if !cid.is_empty() {
+                                    if let Ok(mz) = self.moviezone.resolve(&self.dns, cid, None).await {
+                                        return Ok(mz);
+                                    }
+                                }
                             }
                         }
                     }
@@ -1447,17 +1485,44 @@ impl PortalApi {
 
         self.ensure_session().await?;
 
+        let mut tried_seeds = HashSet::new();
+        {
+            let sess = self.seeds.session.read().await;
+            if sess.uses_seed {
+                if let Some(ref s) = sess.seed {
+                    tried_seeds.insert(SeedManager::seed_identity(s));
+                }
+            }
+        }
+
         let mut live_res = None;
-        for bean in [
-            json!({ "channelCode": channel_code, "type": "1" }),
-            json!({ "channelCode": channel_code, "columnId": "76182", "type": "1" }),
-            json!({ "channelCode": channel_code, "columnId": 0, "type": "1" }),
-        ] {
-            let map: Map<String, Value> = serde_json::from_value(bean).unwrap_or_default();
-            if let Ok(r) = self.call_portal("v4/startPlayLive", map, true, true).await {
-                live_res = Some(r);
+        for attempt in 0..5 {
+            for bean in [
+                json!({ "channelCode": channel_code, "type": "1" }),
+                json!({ "channelCode": channel_code, "columnId": "76182", "type": "1" }),
+                json!({ "channelCode": channel_code, "columnId": 0, "type": "1" }),
+            ] {
+                let map: Map<String, Value> = serde_json::from_value(bean).unwrap_or_default();
+                if let Ok(r) = self.call_portal("v4/startPlayLive", map, true, true).await {
+                    live_res = Some(r);
+                    break;
+                }
+            }
+            if live_res.is_some() {
                 break;
             }
+            if attempt < 3 {
+                if let Some(next_seed) = self.seeds.pick_seed(&tried_seeds).await {
+                    tried_seeds.insert(SeedManager::seed_identity(&next_seed));
+                    self.seeds.adopt_seed(&next_seed).await;
+                    continue;
+                }
+            }
+            let is_shared = self.seeds.session.read().await.is_shared;
+            if !is_shared && self.login_shared_account().await.is_ok() {
+                continue;
+            }
+            break;
         }
 
         let live_res = live_res.ok_or_else(|| "el portal no respondio para el canal".to_string())?;
@@ -1489,25 +1554,42 @@ impl PortalApi {
             return Err("el portal no expuso CDN de vivo".to_string());
         }
 
+        let tok_re = Regex::new(r"token=([0-9a-fA-F]{32})").unwrap();
+        let make_cdn_headers = |auth_base: &str| -> Value {
+            let tok = tok_re
+                .captures(auth_base)
+                .and_then(|c| c.get(1))
+                .map(|m| m.as_str())
+                .unwrap_or("");
+            let moment = now_ms();
+            let sig = sign_o3(tok, moment);
+            let content_auth = format!(
+                "{}&sign2_method=sign_o3&instance=0&start_moment={}&sign2={}",
+                auth_base, moment, sig
+            );
+            json!({
+                "Content-Auth": content_auth,
+                "Content-License": license,
+                "User-Agent": UA_CDN,
+                "App": APP_ID,
+                "App-Version": "49902",
+                "X-Buffer": "0"
+            })
+        };
+
         let primary = &cdns[0];
         let stream_url = format!("http://{}/live/{}.m3u8", primary.0, play_code);
-        let tok_re = Regex::new(r"token=([0-9a-fA-F]{32})").unwrap();
-        let tok = tok_re
-            .captures(&primary.1)
-            .and_then(|c| c.get(1))
-            .map(|m| m.as_str())
-            .unwrap_or("");
-        let moment = now_ms();
-        let sig = sign_o3(tok, moment);
-        let content_auth = format!(
-            "{}&sign2_method=sign_o3&instance=0&start_moment={}&sign2={}",
-            primary.1, moment, sig
-        );
+        let primary_headers = make_cdn_headers(&primary.1);
 
-        let backups: Vec<String> = cdns
+        let backups: Vec<Value> = cdns
             .iter()
             .skip(1)
-            .map(|(h, _)| format!("http://{}/live/{}.m3u8", h, play_code))
+            .map(|(h, auth)| {
+                json!({
+                    "url": format!("http://{}/live/{}.m3u8", h, play_code),
+                    "headers": make_cdn_headers(auth)
+                })
+            })
             .collect();
 
         let cached_name = self
@@ -1528,14 +1610,7 @@ impl PortalApi {
             "url": stream_url,
             "backupUrls": backups,
             "mime": "application/x-mpegurl",
-            "headers": {
-                "Content-Auth": content_auth,
-                "Content-License": license,
-                "User-Agent": UA_CDN,
-                "App": APP_ID,
-                "App-Version": "49902",
-                "X-Buffer": "0"
-            },
+            "headers": primary_headers,
             "name": ch_name
         });
 

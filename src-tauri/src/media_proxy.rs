@@ -265,8 +265,8 @@ impl MediaProxy {
             }
         }
         match self.dns.resolve_ip(host, true).await {
-            Ok(ip) if !ip.is_empty() => ip,
-            _ => host.to_string(),
+            Ok(ip) if !ip.is_empty() && is_ipv4(&ip) => ip,
+            _ => String::new(),
         }
     }
 
@@ -544,6 +544,7 @@ impl MediaProxy {
         let mut retried_protocol = false;
         let mut dns_retried = false;
         let mut backup_idx = 0usize;
+        let mut redirects = 0usize;
 
         let range_hdr = req_headers
             .get(header::RANGE)
@@ -558,7 +559,7 @@ impl MediaProxy {
 
         loop {
             cur_ip = self.resolve_host_ip(&cur_url, &cur_ip).await;
-            let Ok(mut parsed) = url::Url::parse(&cur_url) else {
+            let Ok(orig_parsed) = url::Url::parse(&cur_url) else {
                 return (
                     StatusCode::BAD_REQUEST,
                     [(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")],
@@ -567,11 +568,12 @@ impl MediaProxy {
                     .into_response();
             };
 
-            let host = parsed.host_str().unwrap_or("").to_string();
-            let orig_host_header = match parsed.port() {
+            let host = orig_parsed.host_str().unwrap_or("").to_string();
+            let orig_host_header = match orig_parsed.port() {
                 Some(p) => format!("{}:{}", host, p),
                 None => host.clone(),
             };
+            let mut parsed = orig_parsed.clone();
             let mut is_https = parsed.scheme().eq_ignore_ascii_case("https");
             let use_mask = mask_sni && Self::is_cachefly_host(&host, &cur_ip);
             if use_mask {
@@ -594,7 +596,7 @@ impl MediaProxy {
 
             let client = match self
                 .dns
-                .build_pinned_client(connect_host, ip_target, port, 15_000, true)
+                .build_pinned_client(connect_host, ip_target, port, 15_000, false)
                 .await
             {
                 Ok(c) => c,
@@ -623,7 +625,9 @@ impl MediaProxy {
                     req_builder = req_builder.header(k.as_str(), v.as_str());
                 }
             }
-            req_builder = req_builder.header("Host", orig_host_header);
+            if use_mask {
+                req_builder = req_builder.header("Host", orig_host_header);
+            }
             if let Some(ref r) = range_hdr {
                 req_builder = req_builder.header("Range", r.as_str());
             }
@@ -645,6 +649,24 @@ impl MediaProxy {
                         }
                     }
 
+                    if matches!(status_code, 301 | 302 | 303 | 307 | 308) && redirects < 5 {
+                        if let Some(loc) = resp
+                            .headers()
+                            .get(reqwest::header::LOCATION)
+                            .and_then(|v| v.to_str().ok())
+                        {
+                            if let Ok(next_url) = orig_parsed.join(loc.trim()) {
+                                redirects += 1;
+                                cur_url = next_url.to_string();
+                                cur_ip.clear();
+                                mask_sni = false;
+                                retried_protocol = false;
+                                dns_retried = false;
+                                continue;
+                            }
+                        }
+                    }
+
                     if !mask_sni
                         && Self::is_cachefly_host(&host, &cur_ip)
                         && (status_code == 403 || status_code == 451)
@@ -652,6 +674,56 @@ impl MediaProxy {
                         mask_sni = true;
                         cur_ip.clear();
                         continue;
+                    }
+
+                    if !dns_retried
+                        && !host.is_empty()
+                        && !is_ipv4(&host)
+                        && (status_code == 409 || (520..=530).contains(&status_code))
+                    {
+                        dns_retried = true;
+                        self.dns.clear_cache(Some(&host)).await;
+                        cur_ip.clear();
+                        continue;
+                    }
+
+                    if !is_hls_child
+                        && status_code >= 400
+                        && status_code != 416
+                        && backup_idx < backups.len()
+                    {
+                        let b = &backups[backup_idx];
+                        backup_idx += 1;
+                        cur_url = b.url.clone();
+                        if !b.headers.is_empty() {
+                            cur_headers = b.headers.clone();
+                        }
+                        cur_ip.clear();
+                        retried_protocol = false;
+                        mask_sni = false;
+                        dns_retried = false;
+                        redirects = 0;
+                        if let Some(entry) = self.tokens.write().await.get_mut(token) {
+                            entry.url = cur_url.clone();
+                            entry.headers = cur_headers.clone();
+                            entry.resolved_ip.clear();
+                        }
+                        continue;
+                    }
+
+                    if status_code >= 400 {
+                        let body = if method == Method::HEAD {
+                            Body::empty()
+                        } else {
+                            Body::from(resp.text().await.unwrap_or_default())
+                        };
+                        return Response::builder()
+                            .status(StatusCode::from_u16(status_code).unwrap_or(StatusCode::BAD_GATEWAY))
+                            .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+                            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+                            .header(header::CACHE_CONTROL, "no-cache, no-store")
+                            .body(body)
+                            .unwrap();
                     }
 
                     let ct_lower = resp
@@ -850,6 +922,12 @@ impl MediaProxy {
                         retried_protocol = false;
                         mask_sni = false;
                         dns_retried = false;
+                        redirects = 0;
+                        if let Some(entry) = self.tokens.write().await.get_mut(token) {
+                            entry.url = cur_url.clone();
+                            entry.headers = cur_headers.clone();
+                            entry.resolved_ip.clear();
+                        }
                         continue;
                     }
 
@@ -994,16 +1072,10 @@ impl MediaProxy {
                 .into_response();
         };
 
-        let host_hdr = match parsed.port() {
-            Some(p) => format!("{}:{}", host, p),
-            None => host.clone(),
-        };
-
         match client
             .get(parsed.as_str())
             .header("User-Agent", "Ranger/4.9.4-17294ac0")
             .header("Accept", "*/*")
-            .header("Host", host_hdr)
             .send()
             .await
         {

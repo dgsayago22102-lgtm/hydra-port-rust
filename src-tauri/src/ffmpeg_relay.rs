@@ -110,27 +110,67 @@ impl FfmpegRelay {
             }
         }
 
+        if let Some(manifest_dir) = option_env!("CARGO_MANIFEST_DIR") {
+            let m = PathBuf::from(manifest_dir);
+            candidates.push(m.join("binaries").join("ffmpeg-x86_64-pc-windows-msvc.exe"));
+            candidates.push(m.join("binaries").join("ffmpeg.exe"));
+            candidates.push(m.join("binaries").join("ffmpeg"));
+            if let Some(root) = m.parent() {
+                candidates.push(root.join("tools").join("vendor").join("ffmpeg.exe"));
+                candidates.push(root.join("tools").join("vendor").join("ffmpeg"));
+            }
+        }
+
         if let Ok(exe) = std::env::current_exe() {
             if let Some(dir) = exe.parent() {
-                candidates.push(dir.join("ffmpeg.exe"));
-                candidates.push(dir.join("ffmpeg-x86_64-pc-windows-msvc.exe"));
-                candidates.push(dir.join("ffmpeg"));
-                candidates.push(dir.join("binaries").join("ffmpeg.exe"));
-                candidates.push(dir.join("binaries").join("ffmpeg-x86_64-pc-windows-msvc.exe"));
-                candidates.push(dir.join("binaries").join("ffmpeg"));
+                for ancestor in [
+                    Some(dir),
+                    dir.parent(),
+                    dir.parent().and_then(|p| p.parent()),
+                    dir.parent().and_then(|p| p.parent()).and_then(|p| p.parent()),
+                ]
+                .into_iter()
+                .flatten()
+                {
+                    candidates.push(ancestor.join("ffmpeg.exe"));
+                    candidates.push(ancestor.join("ffmpeg-x86_64-pc-windows-msvc.exe"));
+                    candidates.push(ancestor.join("ffmpeg"));
+                    candidates.push(ancestor.join("binaries").join("ffmpeg.exe"));
+                    candidates.push(ancestor.join("binaries").join("ffmpeg-x86_64-pc-windows-msvc.exe"));
+                    candidates.push(ancestor.join("binaries").join("ffmpeg"));
+                    candidates.push(ancestor.join("src-tauri").join("binaries").join("ffmpeg-x86_64-pc-windows-msvc.exe"));
+                    candidates.push(ancestor.join("tools").join("vendor").join("ffmpeg.exe"));
+                }
             }
         }
 
         if cfg!(windows) {
             if let Ok(local) = std::env::var("LOCALAPPDATA") {
-                candidates.push(PathBuf::from(&local).join("XuperTV").join("runtime").join("ffmpeg.exe"));
+                let local_p = PathBuf::from(&local);
+                candidates.push(local_p.join("XuperTV").join("runtime").join("ffmpeg.exe"));
                 candidates.push(
-                    PathBuf::from(&local)
+                    local_p
                         .join("Microsoft")
                         .join("WinGet")
                         .join("Links")
                         .join("ffmpeg.exe"),
                 );
+                let winget_pkgs = local_p.join("Microsoft").join("WinGet").join("Packages");
+                if let Ok(entries) = std::fs::read_dir(&winget_pkgs) {
+                    for entry in entries.flatten() {
+                        let pkg_dir = entry.path();
+                        if pkg_dir.to_string_lossy().to_ascii_lowercase().contains("ffmpeg") {
+                            candidates.push(pkg_dir.join("ffmpeg.exe"));
+                            if let Ok(sub1) = std::fs::read_dir(&pkg_dir) {
+                                for s1 in sub1.flatten() {
+                                    let p1 = s1.path();
+                                    candidates.push(p1.join("ffmpeg.exe"));
+                                    candidates.push(p1.join("bin").join("ffmpeg.exe"));
+                                }
+                            }
+                        }
+                    }
+                }
             }
             candidates.push(PathBuf::from(r"C:\ffmpeg\bin\ffmpeg.exe"));
             candidates.push(PathBuf::from("ffmpeg.exe"));

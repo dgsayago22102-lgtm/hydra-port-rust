@@ -2,7 +2,8 @@
 
 var https = require("https"),
   http = require("http"),
-  url = require("url");
+  url = require("url"),
+  querystring = require("querystring");
 
 var dnsx;
 try {
@@ -16,6 +17,7 @@ var BASE_API = "https://lamovie.org/wp-api/v1",
   USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36";
 
 var cache = {},
+  itemCache = {},
   CACHE_TTL = 300000; // 5 min
 
 var getCache = function (key) {
@@ -30,7 +32,38 @@ var setCache = function (key, val) {
   cache[key] = { at: Date.now(), val: val };
 };
 
-var fetchText = function (targetUrl, headers, cb) {
+var rememberItems = function (items) {
+  if (!Array.isArray(items)) return;
+  var i;
+  for (i = 0; i < items.length; i++) {
+    if (items[i] && items[i].id) {
+      itemCache[items[i].id] = items[i];
+    }
+  }
+};
+
+var decodeEntities = function (s) {
+  return String(s || "")
+    .replace(/&amp;/g, "&")
+    .replace(/&#0?38;/g, "&")
+    .replace(/&quot;/g, "\"")
+    .replace(/&#0?39;|&apos;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">");
+};
+
+var originOf = function (targetUrl) {
+  try {
+    var p = url.parse(targetUrl);
+    if (p && p.protocol && p.host) {
+      return p.protocol + "//" + p.host;
+    }
+  } catch (e) {}
+  return "https://vimeos.net";
+};
+
+var requestText = function (method, targetUrl, headers, bodyData, cb, redirects) {
+  redirects = redirects || 0;
   var parsed = url.parse(targetUrl);
   var isHttps = "https:" === parsed.protocol;
   var mod = isHttps ? https : http;
@@ -39,9 +72,10 @@ var fetchText = function (targetUrl, headers, cb) {
     var req;
     try {
       req = mod.request(reqOpts, function (res) {
-        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirects < 5) {
           var redirectUrl = url.resolve(targetUrl, res.headers.location);
-          return fetchText(redirectUrl, headers, cb);
+          res.resume();
+          return requestText("GET", redirectUrl, headers, null, cb, redirects + 1);
         }
         var chunks = [];
         res.on("data", function (c) {
@@ -52,7 +86,16 @@ var fetchText = function (targetUrl, headers, cb) {
         });
         res.on("end", function () {
           var body = Buffer.concat(chunks).toString("utf8");
-          cb(null, res.statusCode, body);
+          var setCookies = res.headers["set-cookie"] || [];
+          var cookiePairs = [];
+          var ci;
+          for (ci = 0; ci < setCookies.length; ci++) {
+            var part = String(setCookies[ci] || "").split(";")[0].trim();
+            if (part && part.indexOf("=") !== -1) {
+              cookiePairs.push(part);
+            }
+          }
+          cb(null, res.statusCode, body, cookiePairs.join("; "));
         });
       });
     } catch (e) {
@@ -68,6 +111,9 @@ var fetchText = function (targetUrl, headers, cb) {
       } catch (e) {}
       cb(new Error("timeout en " + targetUrl));
     });
+    if (bodyData) {
+      req.write(bodyData);
+    }
     req.end();
   };
 
@@ -84,13 +130,16 @@ var fetchText = function (targetUrl, headers, cb) {
       }
     }
   }
+  if (bodyData && !defaultHeaders["Content-Length"]) {
+    defaultHeaders["Content-Length"] = Buffer.byteLength(bodyData);
+  }
 
   var baseOpts = {
     protocol: parsed.protocol,
     hostname: parsed.hostname,
     port: parsed.port || (isHttps ? 443 : 80),
     path: parsed.path,
-    method: "GET",
+    method: method || "GET",
     headers: defaultHeaders,
     rejectUnauthorized: false
   };
@@ -107,6 +156,10 @@ var fetchText = function (targetUrl, headers, cb) {
   } else {
     doReq(baseOpts);
   }
+};
+
+var fetchText = function (targetUrl, headers, cb) {
+  requestText("GET", targetUrl, headers, null, cb, 0);
 };
 
 var fetchJson = function (targetUrl, headers, cb) {
@@ -152,6 +205,63 @@ var extractSubtitles = function (code) {
     });
   }
   return subs.slice(0, 10);
+};
+
+var extractXvsPlayback = function (html) {
+  if (!html) return null;
+  var re = /XVSPlaybackGuard\.create\(\s*(\{[\s\S]*?\})\s*\)/g;
+  var m;
+  while ((m = re.exec(html)) !== null) {
+    try {
+      var parsed = JSON.parse(m[1]);
+      if (parsed && parsed.url && (0 === parsed.url.indexOf("http://") || 0 === parsed.url.indexOf("https://"))) {
+        return {
+          url: parsed.url,
+          credential: parsed.credential ? String(parsed.credential).trim() : ""
+        };
+      }
+    } catch (e) {}
+  }
+  return null;
+};
+
+var extractPlaybackForm = function (html, baseUrl) {
+  if (!html) return null;
+  var formRe = /<form\b([^>]*)>([\s\S]*?)<\/form>/gi;
+  var fm;
+  while ((fm = formRe.exec(html)) !== null) {
+    var attrs = fm[1] || "";
+    var body = fm[2] || "";
+    var isPlayback = attrs.toLowerCase().indexOf("playback") !== -1 ||
+      body.indexOf("pg_challenge") !== -1 ||
+      body.indexOf("pg_credential") !== -1;
+    if (!isPlayback) continue;
+
+    var actionMatch = /\baction\s*=\s*["']([^"']*)["']/i.exec(attrs);
+    var postUrl = actionMatch ? url.resolve(baseUrl, decodeEntities(actionMatch[1])) : baseUrl;
+
+    var fields = {};
+    var count = 0;
+    var inputRe = /<input\b([^>]+)>/gi;
+    var im;
+    while ((im = inputRe.exec(body)) !== null) {
+      var iattrs = im[1] || "";
+      var nm = /\bname\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(iattrs);
+      var vm = /\bvalue\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(iattrs);
+      var name = nm ? decodeEntities(nm[1] || nm[2] || "") : "";
+      if (!name) continue;
+      var val = vm ? decodeEntities(vm[1] || vm[2] || "") : "";
+      fields[name] = val;
+      count++;
+    }
+    if (count > 0) {
+      return {
+        postUrl: postUrl,
+        formBody: querystring.stringify(fields)
+      };
+    }
+  }
+  return null;
 };
 
 var resolveImageUrl = function (img) {
@@ -281,6 +391,7 @@ var home = function (root, pageNum, cb) {
   var cacheKey = "home:" + cat + ":" + page;
   var cached = getCache(cacheKey);
   if (cached) {
+    rememberItems(cached);
     return cb(null, { root: cat, pageNum: page, items: cached, cached: true });
   }
 
@@ -296,6 +407,7 @@ var home = function (root, pageNum, cb) {
         items.push(item);
       }
     }
+    rememberItems(items);
     setCache(cacheKey, items);
     cb(null, { root: cat, pageNum: page, items: items, cached: false });
   });
@@ -309,6 +421,7 @@ var search = function (query, pageNum, cb) {
   var cacheKey = "search:" + q.toLowerCase() + ":" + page;
   var cached = getCache(cacheKey);
   if (cached) {
+    rememberItems(cached);
     return cb(null, { items: cached, cached: true });
   }
 
@@ -331,6 +444,7 @@ var search = function (query, pageNum, cb) {
           if (item) items.push(item);
         }
       }
+      rememberItems(items);
       setCache(cacheKey, items);
       cb(null, { items: items, total: items.length, cached: false });
     });
@@ -355,6 +469,7 @@ var detail = function (contentId, cb) {
   var postId = parsed.id;
   var postType = parsed.type;
   var isSeries = "tvshows" === postType || "animes" === postType || "novels" === postType || "ep" === postType;
+  var cachedItem = itemCache[contentId] || null;
 
   if (isSeries) {
     var epUrl = BASE_API + "/single/episodes/list?_id=" + encodeURIComponent(postId) + "&season=1&page=1&postsPerPage=100";
@@ -394,34 +509,34 @@ var detail = function (contentId, cb) {
         }
       }
 
-      var item = {
+      var item = cachedItem ? Object.assign({}, cachedItem) : {
         id: contentId,
         title: (posts[0] && posts[0].title) || "Serie MovieZone",
         name: (posts[0] && posts[0].title) || "Serie MovieZone",
         kind: "serie",
         type: "teleplay",
         category: "series",
-        episodes: episodes,
-        seasons: seasons,
         source: "moviezone",
         portal: false
       };
+      item.episodes = episodes;
+      item.seasons = seasons;
 
       cb(null, { item: item, episodes: episodes, seasons: seasons });
     });
   } else {
-    var itemMovie = {
+    var itemMovie = cachedItem ? Object.assign({}, cachedItem) : {
       id: contentId,
       title: "Película MovieZone",
       name: "Película MovieZone",
       kind: "película",
       type: "movie",
       category: "movies",
-      episodes: [],
-      seasons: [],
       source: "moviezone",
       portal: false
     };
+    itemMovie.episodes = [];
+    itemMovie.seasons = [];
     cb(null, { item: itemMovie, episodes: [], seasons: [] });
   }
 };
@@ -469,29 +584,70 @@ var resolve = function (contentId, seriesContentId, opts, cb) {
           return cb(new Error("MovieZone: no se pudo extraer stream compatible"));
         }
         var targetEmbed = validEmbeds[idx];
-        var embedUrl = targetEmbed.url || "";
+        var embedUrl = decodeEntities(targetEmbed.url || "");
 
         var handleVimeos = function (vUrl) {
-          fetchText(vUrl, { "Referer": "https://lamovie.org/" }, function (err, code, html) {
+          fetchText(vUrl, { "Referer": "https://lamovie.org/" }, function (err, code, html, cookies) {
             if (err || !html) return processEmbed(idx + 1);
-            var unpacked = unpackDeanEdwards(html);
-            if (!unpacked) return processEmbed(idx + 1);
-            var m3u8Match = unpacked.match(/file:\s*["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/);
-            if (m3u8Match && m3u8Match[1]) {
-              var m3u8Url = m3u8Match[1];
-              var subs = extractSubtitles(unpacked);
+            var vOrigin = originOf(vUrl);
+
+            var finishPlayback = function (streamUrl, cred, subCode) {
+              var outHeaders = {
+                "Referer": vOrigin + "/",
+                "Origin": vOrigin,
+                "User-Agent": USER_AGENT
+              };
+              if (cred) {
+                outHeaders["X-XVS-Playback"] = cred;
+              }
               return cb(null, {
-                url: m3u8Url,
+                url: streamUrl,
                 mime: "application/vnd.apple.mpegurl",
-                headers: {
-                  "Referer": "https://vimeos.net/",
-                  "User-Agent": USER_AGENT
-                },
-                subtitles: subs,
+                headers: outHeaders,
+                subtitles: extractSubtitles(subCode),
                 duration: 0,
                 isHls: true,
                 source: "moviezone"
               });
+            };
+
+            var xvs = extractXvsPlayback(html);
+            if (xvs) {
+              return finishPlayback(xvs.url, xvs.credential, html);
+            }
+
+            var form = extractPlaybackForm(html, vUrl);
+            if (form) {
+              var postHdrs = {
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Referer": vUrl,
+                "Origin": vOrigin
+              };
+              if (cookies) postHdrs["Cookie"] = cookies;
+              return requestText("POST", form.postUrl, postHdrs, form.formBody, function (pErr, pCode, pHtml) {
+                if (!pErr && pHtml) {
+                  var pXvs = extractXvsPlayback(pHtml);
+                  if (pXvs) {
+                    return finishPlayback(pXvs.url, pXvs.credential, pHtml);
+                  }
+                  var pUnpacked = unpackDeanEdwards(pHtml);
+                  if (pUnpacked) {
+                    var pm = pUnpacked.match(/file:\s*["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/);
+                    if (pm && pm[1]) {
+                      return finishPlayback(pm[1], "", pUnpacked);
+                    }
+                  }
+                }
+                processEmbed(idx + 1);
+              }, 0);
+            }
+
+            var unpacked = unpackDeanEdwards(html);
+            if (unpacked) {
+              var m3u8Match = unpacked.match(/file:\s*["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/);
+              if (m3u8Match && m3u8Match[1]) {
+                return finishPlayback(m3u8Match[1], "", unpacked);
+              }
             }
             processEmbed(idx + 1);
           });
@@ -502,7 +658,7 @@ var resolve = function (contentId, seriesContentId, opts, cb) {
             if (err || !html) return processEmbed(idx + 1);
             var ifr = html.match(/<iframe[^>]+src=["'](https?:\/\/[^"']+)["']/i);
             if (ifr && ifr[1]) {
-              handleVimeos(ifr[1]);
+              handleVimeos(decodeEntities(ifr[1]));
             } else {
               processEmbed(idx + 1);
             }

@@ -69,6 +69,20 @@ pub fn is_ipv4(s: &str) -> bool {
     s.parse::<Ipv4Addr>().is_ok()
 }
 
+pub fn is_routable_ipv4(s: &str) -> bool {
+    match s.parse::<Ipv4Addr>() {
+        Ok(ip) => {
+            !ip.is_unspecified()
+                && !ip.is_loopback()
+                && !ip.is_private()
+                && !ip.is_link_local()
+                && !ip.is_multicast()
+                && !ip.is_broadcast()
+        }
+        Err(_) => false,
+    }
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct ResolveResult {
     pub host: String,
@@ -198,6 +212,7 @@ impl DnsDoh {
             .map_err(|_| format!("IP DoH invalida: {}", provider.ip))?;
 
         let client = reqwest::Client::builder()
+            .http1_only()
             .danger_accept_invalid_certs(true)
             .timeout(Duration::from_millis(DOH_TIMEOUT_MS))
             .resolve(provider.sni, SocketAddr::new(IpAddr::V4(ip), 443))
@@ -214,7 +229,6 @@ impl DnsDoh {
         let resp = client
             .get(&url)
             .header("Accept", "application/dns-json")
-            .header("Host", provider.sni)
             .header("User-Agent", "XuperTV/Windows")
             .send()
             .await
@@ -249,7 +263,7 @@ impl DnsDoh {
             for ans in answers {
                 let rtype = ans.get("type").and_then(|v| v.as_u64()).unwrap_or(0);
                 let data = ans.get("data").and_then(|v| v.as_str()).unwrap_or("");
-                if rtype == 1 && is_ipv4(data) {
+                if rtype == 1 && is_routable_ipv4(data) {
                     ips.push(data.to_string());
                 }
             }
@@ -329,7 +343,7 @@ impl DnsDoh {
         for addr in addrs {
             if let IpAddr::V4(v4) = addr.ip() {
                 let s = v4.to_string();
-                if !ips.contains(&s) {
+                if is_routable_ipv4(&s) && !ips.contains(&s) {
                     ips.push(s);
                 }
             }
@@ -420,6 +434,7 @@ impl DnsDoh {
         follow_redirects: bool,
     ) -> Result<reqwest::Client, String> {
         let mut builder = reqwest::Client::builder()
+            .http1_only()
             .danger_accept_invalid_certs(true)
             .timeout(Duration::from_millis(timeout_ms));
 
