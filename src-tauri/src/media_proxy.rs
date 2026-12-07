@@ -35,6 +35,7 @@ pub struct HlsSeqState {
     pub hls_seq_next: Option<u64>,
 }
 
+#[allow(dead_code)]
 #[derive(Clone, Debug)]
 pub struct StreamEntry {
     pub url: String,
@@ -52,6 +53,7 @@ pub struct StreamEntry {
     pub created_at: u64,
 }
 
+#[allow(dead_code)]
 #[derive(Clone, Debug)]
 pub struct SubtitleEntry {
     pub url: String,
@@ -346,7 +348,7 @@ impl MediaProxy {
     ) -> (String, Vec<String>) {
         let cleaned = raw.trim_start_matches('\u{FEFF}');
         let orig_lines: Vec<String> = cleaned.split('\n').map(|l| l.trim_end_matches('\r').to_string()).collect();
-        let uri_re = Regex::new(r#"URI=("|')([^"']+)\1"#).unwrap();
+        let uri_re = Regex::new(r#"URI=(?:"([^"]+)"|'([^']+)')"#).unwrap();
 
         let mut lines: Vec<String> = orig_lines
             .iter()
@@ -358,9 +360,13 @@ impl MediaProxy {
                 } else if s.contains("URI=") {
                     uri_re
                         .replace_all(s, |caps: &regex::Captures| {
-                            let q = &caps[1];
-                            let u = &caps[2];
-                            format!("URI={}{}{}", q, self.hls_child_url(token, base_url, u), q)
+                            if let Some(m) = caps.get(1) {
+                                format!("URI=\"{}\"", self.hls_child_url(token, base_url, m.as_str()))
+                            } else if let Some(m) = caps.get(2) {
+                                format!("URI='{}'", self.hls_child_url(token, base_url, m.as_str()))
+                            } else {
+                                caps[0].to_string()
+                            }
                         })
                         .to_string()
                 } else {
