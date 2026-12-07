@@ -12,7 +12,6 @@ use crate::seeds::{
 use crate::tvplus::TvPlusClient;
 use rand::RngCore;
 use regex::Regex;
-use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -24,12 +23,6 @@ const SLB_TTL_MS: u64 = 300_000;
 const PLAY_TTL_MS: u64 = 60_000;
 const LIVE_RESOLVE_CACHE_MS: u64 = 120_000;
 const SEED_RESCUE_ROUNDS: usize = 3;
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct BackupUrl {
-    pub url: String,
-    pub headers: Option<HashMap<String, String>>,
-}
 
 #[derive(Clone)]
 pub struct PortalApi {
@@ -722,9 +715,9 @@ impl PortalApi {
             "backdrop": backdrop,
             "type": if is_series { "teleplay" } else { prog_type },
             "alias": Self::text_field(asset.get("alias")),
-            "country": Self::text_field(asset.get("originalCountry").or_else(|| asset.get("country"))).trim(),
+            "country": Self::text_field(asset.get("originalCountry").or_else(|| asset.get("country"))).trim().to_string(),
             "releaseDate": rel,
-            "tagline": Self::text_field(asset.get("viewPoint").or_else(|| asset.get("tagline"))).trim(),
+            "tagline": Self::text_field(asset.get("viewPoint").or_else(|| asset.get("tagline"))).trim().to_string(),
             "volumeCount": vol_count,
             "updateCount": asset.get("updateCount").and_then(|v| v.as_i64()).unwrap_or(0),
             "moreAudio": asset.get("moreAudio").cloned().unwrap_or(json!(0)),
@@ -1190,7 +1183,7 @@ impl PortalApi {
 
         Ok(json!({
             "name": Self::text_field(play.get("name")),
-            "audio": Self::text_field(first.get("audioInfo")).trim(),
+            "audio": Self::text_field(first.get("audioInfo")).trim().to_string(),
             "subtitles": Self::subtitle_list(&ep),
             "tracks": tracks.iter().map(Self::track_summary).collect::<Vec<_>>(),
             "selected": Self::track_summary(&first),
@@ -1292,7 +1285,7 @@ impl PortalApi {
             "selectedTrack": Self::track_summary(&chosen),
             "availableTracks": tracks.iter().map(Self::track_summary).collect::<Vec<_>>(),
             "trackIndex": idx,
-            "audio": Self::text_field(chosen.get("audioInfo")).trim(),
+            "audio": Self::text_field(chosen.get("audioInfo")).trim().to_string(),
             "headers": primary_headers,
             "backupUrls": backups,
             "subtitles": Self::subtitle_list(&ep),

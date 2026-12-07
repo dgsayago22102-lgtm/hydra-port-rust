@@ -11,7 +11,7 @@ use axum::{
     extract::{Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::get,
     Json, Router,
 };
 use serde_json::{json, Value};
@@ -401,8 +401,9 @@ impl AppState {
         if let Some(code) = tv_code {
             match self.portal.tvplus.resolve(&self.portal.dns, &code, force).await {
                 Ok(tv_res) => {
-                    let url = tv_res.get("url").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                    let headers = Self::parse_headers(tv_res.get("headers"));
+                    let url = tv_res.url;
+                    let headers = tv_res.headers;
+                    let is_hls = tv_res.is_hls;
                     let host = url::Url::parse(&url)
                         .ok()
                         .and_then(|u| u.host_str().map(|s| s.to_string()))
@@ -417,13 +418,13 @@ impl AppState {
                         || ch_name.to_lowercase().contains("24 7");
                     let tok = self
                         .proxy
-                        .add_stream(&url, headers, 0.0, &ip, vec![], true, is_247)
+                        .add_stream(&url, headers, 0.0, &ip, vec![], is_hls, is_247)
                         .await;
                     return json!({
                         "returnValue": true,
                         "url": url,
                         "proxyPath": format!("{}/media/{}/stream.m3u8", self.proxy.base_url(), tok),
-                        "isHls": true
+                        "isHls": is_hls
                     });
                 }
                 Err(err) => {
