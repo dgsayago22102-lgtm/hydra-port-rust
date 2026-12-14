@@ -3509,6 +3509,10 @@ body,
   transition: all 0.15s ease !important;
 }
 
+.settings-item.is-hidden {
+  display: none !important;
+}
+
 .settings-icon {
   width: 48px !important;
   height: 48px !important;

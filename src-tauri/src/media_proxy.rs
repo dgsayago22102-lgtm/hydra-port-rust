@@ -596,7 +596,7 @@ impl MediaProxy {
 
             let client = match self
                 .dns
-                .build_pinned_client(connect_host, ip_target, port, 15_000, false)
+                .build_streaming_client(connect_host, ip_target, port, 12_000, false)
                 .await
             {
                 Ok(c) => c,
@@ -635,7 +635,16 @@ impl MediaProxy {
                 req_builder = req_builder.header("If-Range", ir.as_str());
             }
 
-            let resp_res = req_builder.send().await;
+            let resp_res: Result<reqwest::Response, (String, bool)> = match tokio::time::timeout(
+                std::time::Duration::from_millis(15_000),
+                req_builder.send(),
+            )
+            .await
+            {
+                Ok(Ok(r)) => Ok(r),
+                Ok(Err(e)) => Err((e.to_string(), e.is_timeout())),
+                Err(_) => Err(("upstream header timeout".to_string(), true)),
+            };
             match resp_res {
                 Ok(resp) => {
                     let status_code = resp.status().as_u16();
@@ -765,10 +774,7 @@ impl MediaProxy {
                             .header(header::CONTENT_TYPE, out_ct)
                             .header(header::ACCEPT_RANGES, accept_ranges)
                             .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
-                            .header(
-                                header::CACHE_CONTROL,
-                                if is_m3u8 { "no-cache, no-store" } else { "private, max-age=120" },
-                            );
+                            .header(header::CACHE_CONTROL, "no-cache, no-store");
                         if let Some(cl) = content_length {
                             builder = builder.header(header::CONTENT_LENGTH, cl);
                         }
@@ -866,7 +872,7 @@ impl MediaProxy {
                         .header(header::CONTENT_TYPE, out_ct)
                         .header(header::ACCEPT_RANGES, accept_ranges)
                         .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
-                        .header(header::CACHE_CONTROL, "private, max-age=120");
+                        .header(header::CACHE_CONTROL, "no-cache, no-store");
                     if let Some(cl) = content_length {
                         builder = builder.header(header::CONTENT_LENGTH, cl);
                     }
@@ -875,12 +881,11 @@ impl MediaProxy {
                     }
                     return builder.body(Body::from_stream(stream)).unwrap();
                 }
-                Err(e) => {
-                    let err_msg = e.to_string();
+                Err((err_msg, is_timeout)) => {
                     {
                         let mut st = self.stats.write().await;
                         st.errors += 1;
-                        if e.is_timeout() {
+                        if is_timeout {
                             st.timeouts += 1;
                         }
                         st.last_error = err_msg.chars().take(60).collect();

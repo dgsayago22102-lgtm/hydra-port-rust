@@ -1,6 +1,6 @@
 !(function () {
   "use strict";
-  var APP_VERSION = "3.1.96";
+  var APP_VERSION = "3.1.97";
   window.APP_VERSION = APP_VERSION;
   /* Iconos vectoriales inline: las fuentes de las TV webOS no incluyen
      glifos ★ ☆ ▶ ⚙ ➕ ni emoji, por eso se dibujan en SVG. */
@@ -1153,7 +1153,7 @@
       {
         id: "profile",
         label: "Mi cuenta",
-        desc: "Tu perfil en este televisor",
+        desc: "Tu perfil en Windows",
         group: "Tu cuenta",
       },
       {
@@ -1161,18 +1161,6 @@
         label: "Mi lista",
         desc: "Historial y favoritos",
         group: "Tu cuenta",
-      },
-      {
-        id: "addons",
-        label: "Agregar Addons",
-        desc: "Anime, Cine, Novelas y TDT",
-        group: "Contenido",
-      },
-      {
-        id: "share",
-        label: "Compartir APP",
-        desc: "Instálala en otra TV",
-        group: "Aplicación",
       },
       {
         id: "playback",
@@ -1185,23 +1173,18 @@
         label: "Control parental",
         desc: "Bloqueo de contenido adulto",
         group: "Aplicación",
+        hiddenByDefault: !0,
       },
       {
         id: "display",
         label: "Pantalla y compatibilidad",
-        desc: "Ajuste para TVs con imagen recortada",
+        desc: "Ajuste de escala de interfaz",
         group: "Aplicación",
       },
       {
         id: "netdiag",
         label: "Diagnóstico",
         desc: "Pruebas de red y streaming",
-        group: "Sistema",
-      },
-      {
-        id: "feedback",
-        label: "Ayuda y Feedback",
-        desc: "Comunidad y soporte",
         group: "Sistema",
       },
       {
@@ -1416,7 +1399,7 @@
     var a = J($, null);
     (a && a.id
       ? ((Q = a).history && Q.history.length) || (Q.history = [])
-      : ((Q.id = "TV-" + String(Date.now()).slice(-8)),
+      : ((Q.id = "PC-" + String(Date.now()).slice(-8)),
         (Q.createdAt = Date.now()),
         K($, Q)),
       Q.favs || (Q.favs = {}),
@@ -2290,6 +2273,18 @@
       i = !0;
     if ("welcome" === X.screen)
       return (vt(), void (e.preventDefault && e.preventDefault()));
+    if (
+      e.ctrlKey &&
+      e.shiftKey &&
+      !e.altKey &&
+      !e.metaKey &&
+      (88 === t || "KeyX" === e.code || "x" === String(a).toLowerCase())
+    ) {
+      e.preventDefault && e.preventDefault();
+      e.stopPropagation && e.stopPropagation();
+      toggleParentalMenu();
+      return;
+    }
     if (window.DialogManager && window.DialogManager.isOpen("urlKeyboard")) {
       if (461 === t || 27 === t || "Back" === a || "GoBack" === a || "Escape" === a) {
         lastBackKeyDown = Date.now();
@@ -2571,49 +2566,60 @@
           ji ? tr() : zi ? On() : Pn(),
           void (e.preventDefault && e.preventDefault())
         );
-      if (
-        "player" === X.screen &&
-        (37 === t || 38 === t || 39 === t || 40 === t)
-      ) {
+      var navKey =
+        37 === t || "ArrowLeft" === a || "Left" === a
+          ? 37
+          : 38 === t || "ArrowUp" === a || "Up" === a
+            ? 38
+            : 39 === t || "ArrowRight" === a || "Right" === a
+              ? 39
+              : 40 === t || "ArrowDown" === a || "Down" === a
+                ? 40
+                : 0;
+      if ("player" === X.screen && navKey) {
         if (ji)
           return (
-            37 === t
+            37 === navKey
               ? st("left")
-              : 38 === t
+              : 38 === navKey
                 ? st("up")
-                : 39 === t
+                : 39 === navKey
                   ? st("right")
-                  : 40 === t && st("down"),
+                  : 40 === navKey && st("down"),
             void (e.preventDefault && e.preventDefault())
           );
         if (zi)
           return (
             Dn(),
-            37 === t
+            37 === navKey
               ? st("left")
-              : 38 === t
+              : 38 === navKey
                 ? st("up")
-                : 39 === t
+                : 39 === navKey
                   ? st("right")
-                  : 40 === t && st("down"),
+                  : 40 === navKey && st("down"),
             void (e.preventDefault && e.preventDefault())
           );
         if ("vod" === X.playerMode) {
-          if (X.focus === Pe && Ye) {
-            if (37 === t)
+          if (X.infobar && X.focus === Pe && Ye) {
+            if (37 === navKey)
               return (Br(-1), void (e.preventDefault && e.preventDefault()));
-            if (39 === t)
+            if (39 === navKey)
               return (Br(1), void (e.preventDefault && e.preventDefault()));
-            if (38 === t || 40 === t)
+            if (38 === navKey || 40 === navKey)
               return (Ur(!1), void (e.preventDefault && e.preventDefault()));
           }
-          if (37 === t)
+          if (Ye) {
+            Ye = !1;
+            Pe && Pe.classList.remove("is-scrubbing");
+          }
+          if (37 === navKey)
             return (li(-10), void (e.preventDefault && e.preventDefault()));
-          if (39 === t)
+          if (39 === navKey)
             return (li(10), void (e.preventDefault && e.preventDefault()));
-          if (40 === t)
+          if (40 === navKey)
             return (Pn(), void (e.preventDefault && e.preventDefault()));
-          if (38 === t)
+          if (38 === navKey)
             return (Fr(), void (e.preventDefault && e.preventDefault()));
         } else {
           var m = X.focus && n(X.focus, ".player-channels");
@@ -8369,6 +8375,32 @@
         u[v].classList.add("hidden");
     }
   }
+  var parentalMenuVisible = !1;
+  function syncParentalMenuVisibility() {
+    var item = t("settings-item-parent");
+    if (item) {
+      item.classList.toggle("is-hidden", !parentalMenuVisible);
+      if (parentalMenuVisible) item.style.removeProperty("display");
+      else item.style.setProperty("display", "none", "important");
+    }
+    if (!parentalMenuVisible && "settings" === X.screen) {
+      var activeParent =
+        ze && ze.parent && ze.parent.classList.contains("is-active");
+      if (activeParent || (item && X.focus === item)) {
+        Ua(0, !1);
+        je && je[0] && rt(je[0]);
+      }
+    }
+  }
+  function toggleParentalMenu() {
+    parentalMenuVisible = !parentalMenuVisible;
+    syncParentalMenuVisibility();
+    Yt(
+      parentalMenuVisible
+        ? "Control parental visible en Configuración"
+        : "Control parental oculto"
+    );
+  }
   function Va() {
     ((ye = t("settings-menu")),
       (be = t("settings-right")),
@@ -8388,6 +8420,12 @@
       (c.appendChild(e("div", "settings-label", o.label)),
         o.desc && c.appendChild(e("div", "settings-desc", o.desc)),
         l.appendChild(c),
+        "parent" === o.id && (l.id = "settings-item-parent"),
+        (l._settingId = o.id),
+        o.hiddenByDefault &&
+        !parentalMenuVisible &&
+        (l.classList.add("is-hidden"),
+          l.style.setProperty("display", "none", "important")),
         (l._index = r),
         (l._activate = (function (e) {
           return function () {
@@ -8406,45 +8444,6 @@
     }
     for (var p in (((ze = {}).profile = za()),
       (ze.history = ja()),
-      (ze.addons = Wa()),
-      (ze.share = (function () {
-        var t = e("div", "settings-panel share-panel");
-        (t.appendChild(e("div", "share-head", "Compartir Hydra Port Windows")),
-          t.appendChild(
-            e(
-              "div",
-              "share-sub",
-              "Comparte Hydra Port Windows con tu familia o amigos para disfrutar del catálogo directamente desde Windows."
-            )
-          ));
-        var a = e("div", "share-free");
-        (a.appendChild(e("div", "share-free-badge", "100% GRATIS")),
-          a.appendChild(
-            e(
-              "div",
-              "share-free-text",
-              "Esta aplicación es gratuita y sin fines de lucro. No compres suscripciones ni pagues a intermediarios."
-            )
-          ),
-          t.appendChild(a));
-        var i = e("div", "share-warning");
-        (i.appendChild(
-          e(
-            "div",
-            "share-warning-title",
-            "Protege a tu comunidad contra revendedores"
-          )
-        ),
-          i.appendChild(
-            e(
-              "div",
-              "share-warning-text",
-              "Si alguien intentó cobrarte por esta app, no pagues por ella. Hydra Port Windows es de uso gratuito."
-            )
-          ),
-          t.appendChild(i));
-        return t;
-      })()),
       (ze.playback = (function () {
         var t = Fa("Configuración global de reproducción");
         (t.appendChild(
@@ -8573,7 +8572,7 @@
           e(
             "div",
             "dg-note",
-            "Comprueba si tu operador de internet está bloqueando los servidores de XuperTV. La app ya usa un DNS seguro (DNS-over-HTTPS) para evitarlo; esta prueba solo lo muestra."
+            "Comprueba si tu operador de internet está bloqueando los servidores. La app ya usa un DNS seguro (DNS-over-HTTPS) para evitarlo; esta prueba solo lo muestra."
           )
         ),
           t.appendChild(i(e("div", "sp-hr"), 0, 168, 1478, 1)));
@@ -8590,7 +8589,7 @@
         var s = e("div", "dg-head");
         (i(s, 52, 340, 1380, 44),
           s.appendChild(e("span", "dg-host", "Dominio")),
-          s.appendChild(e("span", "dg-local", "DNS del televisor")),
+          s.appendChild(e("span", "dg-local", "DNS del equipo")),
           s.appendChild(e("span", "dg-state", "Estado")),
           s.appendChild(e("span", "dg-ip", "Dirección real (DNS seguro)")));
         var l = e("div", "dg-list");
@@ -8779,7 +8778,7 @@
                     a = e.screen || {},
                     i = e.layers || {},
                     n = e.hosts || [];
-                  (t.push("REPORTE DE SOPORTE XUPERTV"),
+                  (t.push("REPORTE DE SOPORTE HYDRA PORT"),
                     t.push("Versión: " + (e.version || "desconocida")),
                     t.push(
                       "Pantalla: " +
@@ -8810,17 +8809,6 @@
                       (X.streamMode || "normal") +
                       (X.streamError ? " | error " + Ka(X.streamError) : "")
                     ));
-                  var dm = (e && e.devMode) || X.devMode;
-                  if (dm) {
-                    t.push(
-                      "Modo Dev LG: " +
-                      (dm.enabled
-                        ? dm.registered
-                          ? "Renovación automática activa 24/7 (lg.pirate.vodka)"
-                          : dm.message || "Activo"
-                        : "No detectado en esta TV")
-                    );
-                  }
                   /* Tiempos reales de arranque: permiten ver de un vistazo si la
                      demora está en resolver la señal o en que el reproductor
                      reciba el primer cuadro (relay/ffmpeg o CDN lento). */
@@ -8991,7 +8979,7 @@
             e(
               "div",
               "pl-tip",
-              "Elige si deseas mostrar contenido y canales clasificados para mayores de edad en este televisor."
+              "Elige si deseas mostrar contenido y canales clasificados para mayores de edad."
             )
           ),
           t.appendChild(e("div", "pl-label", "Contenido +18")));
@@ -9031,7 +9019,7 @@
           a = e(
             "div",
             "sp-global-note",
-            "La compatibilidad 720p se aplica al instalar esta versión. Este ajuste no reduce ni modifica la superficie de vídeo."
+            "Ajuste de escala visual de la interfaz. Este ajuste no reduce ni modifica la superficie de vídeo."
           ),
           i = e("div", "pb-row"),
           n = [
@@ -9074,27 +9062,6 @@
           })({ id: n[r].id, label: n[r].label, index: r });
         return (t.appendChild(i), t);
       })()),
-      (ze.feedback = (function () {
-        var t = e("div", "settings-panel");
-        (t.appendChild(e("div", "fb-title", "Ayuda y Feedback")),
-          t.appendChild(e("div", "fb-hr")),
-          t.appendChild(
-            e(
-              "div",
-              "fb-contact",
-              "Si tiene alguna duda, puede ponerse en contacto con nosotros a través de los siguientes medios:"
-            )
-          ),
-          t.appendChild(
-            e(
-              "div",
-              "fb-qr-note",
-              "Usa la sección Diagnóstico si necesitas verificar el estado de red o reproducción."
-            )
-          ));
-        var i = e("div", "fb-help focusable", "Ayuda");
-        return ((i._activate = function () { }), t.appendChild(i), t);
-      })()),
       (ze.about = (function () {
         var t = e("div", "settings-panel");
         (t.appendChild(e("div", "sp-title plain", "Sobre nosotros")),
@@ -9129,7 +9096,7 @@
       ze.hasOwnProperty(p) && be.appendChild(ze[p]);
   }
   function Ha() {
-    (ye || Va(), lt("settings"), Ua(0, !1), rt(je[0]));
+    (ye || Va(), syncParentalMenuVisibility(), lt("settings"), Ua(0, !1), rt(je[0]));
   }
   function Ua(e, a) {
     if ("string" == typeof e)
@@ -9139,8 +9106,12 @@
           break;
         }
     e = Number(e) || 0;
-    var n = (j[e] && j[e].id) || "profile",
-      r = t("screen-settings");
+    var n = (j[e] && j[e].id) || "profile";
+    if ("parent" === n && !parentalMenuVisible) {
+      e = 0;
+      n = (j[0] && j[0].id) || "profile";
+    }
+    var r = t("screen-settings");
     if (
       (r && r.classList.toggle("is-history-view", "history" === n),
         "profile" === n && ze.profile && be)
@@ -9150,9 +9121,6 @@
     } else if ("history" === n && ze.history && be) {
       var s = ja();
       (be.replaceChild(s, ze.history), (ze.history = s));
-    } else if ("addons" === n && ze.addons && be) {
-      var l = Wa();
-      (be.replaceChild(l, ze.addons), (ze.addons = l));
     } else
       "netdiag" === n &&
         ze.netdiag &&
@@ -9206,11 +9174,11 @@
     a.innerHTML = W.profile;
     header.appendChild(a);
     var info = e("div", "account-profile-info");
-    info.appendChild(e("div", "account-number", Q.id || "XUPER-TV-WEBOS-FLUX"));
+    info.appendChild(e("div", "account-number", Q.id || "HYDRA-PORT-WINDOWS"));
     var badges = e("div", "account-badges-row");
     badges.appendChild(e("span", "account-badge badge-vip", "VIP PREMIUM"));
     badges.appendChild(e("span", "account-badge badge-free", "100% GRATIS"));
-    badges.appendChild(e("span", "account-badge badge-device", "LG WEBOS"));
+    badges.appendChild(e("span", "account-badge badge-device", "WINDOWS"));
     info.appendChild(badges);
     header.appendChild(info);
     t.appendChild(header);
@@ -9225,7 +9193,7 @@
     var m2 = e("div", "account-metric-card");
     m2.appendChild(e("div", "am-label", "MOTOR DE VIDEO"));
     m2.appendChild(e("div", "am-val", "Modo Fluido fMP4"));
-    m2.appendChild(e("div", "am-sub", "Demuxer nativo webOS"));
+    m2.appendChild(e("div", "am-sub", "Reproductor Windows"));
     grid.appendChild(m2);
 
     var m3 = e("div", "account-metric-card");
@@ -9236,31 +9204,15 @@
     t.appendChild(grid);
 
     var n = e("div", "account-actions-row"),
-      r = e("div", "account-action-btn focusable"),
-      o = e("div", "account-action-btn focusable"),
-      s = e("div", "account-action-btn focusable");
+      r = e("div", "account-action-btn focusable");
     r.innerHTML = W.history + "<span>Ver mi lista</span>";
-    o.innerHTML = W.addons + "<span>Administrar Addons</span>";
-    s.innerHTML = W.share + "<span>Compartir APP</span>";
 
     r._activate = function () { Ua("history", !0); };
     r._onMove = function (e) {
-      return "left" === e ? (rt(je[0]), !0) : "right" === e && (rt(o), !0);
-    };
-
-    o._activate = function () { sa(); };
-    o._onMove = function (e) {
-      return "left" === e ? (rt(r), !0) : "right" === e && (rt(s), !0);
-    };
-
-    s._activate = function () { Ua("share", !0); };
-    s._onMove = function (e) {
-      return "left" === e && (rt(o), !0);
+      return "left" === e && (rt(je[0]), !0);
     };
 
     n.appendChild(r);
-    n.appendChild(o);
-    n.appendChild(s);
     t.appendChild(n);
 
     var l = e("div", "account-card");
@@ -9269,7 +9221,7 @@
       e(
         "div",
         "account-card-text",
-        "Tus canales favoritos, el progreso de películas, capítulos vistos y configuración se guardan exclusivamente en la memoria interna de tu televisor LG webOS. Esta app es 100% privada y no transmite datos a servidores externos."
+        "Tus canales favoritos, el progreso de películas, capítulos vistos y configuración se guardan exclusivamente de forma local en este equipo Windows. Esta app es 100% privada y no transmite datos a servidores externos."
       )
     );
     t.appendChild(l);
@@ -9445,12 +9397,12 @@
         case "dns-local-falla":
           return {
             cls: "warn",
-            text: "Tu operador bloquea el DNS del televisor (no devuelve estos dominios). La app ya lo esquiva con su DNS seguro.",
+            text: "Tu operador bloquea el DNS del equipo (no devuelve estos dominios). La app ya lo esquiva con su DNS seguro.",
           };
         case "doh-sin-respuesta":
           return {
             cls: "bad",
-            text: "El DNS seguro no devolvió respuesta. Revisa la conexión del televisor.",
+            text: "El DNS seguro no devolvió respuesta. Revisa la conexión a internet.",
           };
         case "doh-bloqueado":
           return {
@@ -9470,7 +9422,7 @@
         case "incompleto":
           return {
             cls: "warn",
-            text: "La prueba no terminó: la TV no recibió respuesta de ningún servidor a tiempo. Vuelve a analizar; si se repite, apaga y enciende la TV.",
+            text: "La prueba no terminó: no se recibió respuesta de ningún servidor a tiempo. Vuelve a analizar.",
           };
         case "servicio-sin-respuesta":
           return {
@@ -9611,7 +9563,7 @@
         q &&
         n.version !== q &&
         P.push(
-          "SERVICIO DESACTUALIZADO (app " + q + "): desenchufa la TV 30 s"
+          "SERVICIO DESACTUALIZADO (app " + q + "): reinicia la aplicación"
         ),
         ($a.textContent = P.join(" · ")));
     }
@@ -9676,7 +9628,7 @@
       (t.textContent = "Analizando…"),
       (i.className = "dg-summary"),
       (i.textContent =
-        "Consultando el DNS del televisor, el DNS seguro y los servidores…"),
+        "Consultando el DNS del equipo, el DNS seguro y los servidores…"),
       a(n),
       n.appendChild(e("div", "dg-row", "Analizando…")));
     var s = !1,
@@ -9756,7 +9708,7 @@
               ? (i.textContent = E)
               : /exist|not found|no disponible/i.test(o)
                 ? (i.textContent =
-                  "El servicio de fondo no está instalado en la TV. Reinstala la app usando el instalador .bat")
+                  "El servicio de fondo no está disponible. Reinicia la aplicación.")
                 : /timeout|tiempo|espera/i.test(o)
                   ? (i.textContent =
                     "Tiempo de espera agotado. La conexión es muy lenta o el DNS de tu operador no responde.")
@@ -9940,6 +9892,10 @@
   }
   function ui() {
     (X.infoTimer && (clearTimeout(X.infoTimer), (X.infoTimer = null)),
+      Ye &&
+      ((Ye = !1),
+        Pe && Pe.classList.remove("is-scrubbing"),
+        X.focus === Pe && Ce && rt(Ce)),
       (X.infobar = !1),
       we && we.classList.remove("is-active"),
       Me && Me.classList.remove("is-active"));
@@ -11613,7 +11569,7 @@
         jr("Cambiando reproductor…"),
         Qr(t, function (t) {
           if (t) {
-            if (-1 !== t.indexOf(":8787/s/")) {
+            if (kr(t) && /\/s\//i.test(t)) {
               var a = xRelayUrl(t, e, Xi ? "a=" + Xi : "");
               Gr(a);
             } else if ((Gr(t), e > 0))
@@ -12670,7 +12626,7 @@
      - extra: pares adicionales ya serializados (p. ej. "a=2").
      Devuelve la URL tal cual si no es del relay. */
   function xRelayUrl(base, startAt, extra) {
-    if (!/127\.0\.0\.1:8787\/s\//.test(String(base || ""))) return base;
+    if (!kr(base) || !/\/s\//i.test(String(base || ""))) return base;
     var params = [];
     if (startAt > 0) params.push("start=" + Math.floor(startAt));
     if (vodAacForced) params.push("aac=1");
@@ -12718,7 +12674,8 @@
   function kr(e) {
     return (
       "string" == typeof e &&
-      (-1 !== e.indexOf(":8787/s/") || -1 !== e.indexOf(":8787/t/"))
+      (/(?:127\.0\.0\.1|localhost):\d+\/[st]\//i.test(e) ||
+        /\/_relay\/[^/]+\/[st]\//i.test(e))
     );
   }
   function Lr() {
@@ -12770,7 +12727,9 @@
   }
   var Ir = 0,
     Er = null,
-    Ar = null;
+    Ar = null,
+    vodSeekTarget = -1,
+    vodSeekTargetAt = 0;
   function Dr() {
     Ar && (clearTimeout(Ar), (Ar = null));
   }
@@ -12795,6 +12754,10 @@
   }
   function Rr() {
     if (((Er = null), xe && Ir)) {
+      if ("live" === X.playerMode) {
+        Ir = 0;
+        return;
+      }
       if (br) {
         /* Modo Fluido no admite seek dentro del pipe: cada búsqueda reinicia el
            relay con ?start=. Si el espectador vuelve a buscar mientras el
@@ -12822,9 +12785,8 @@
            Cr + currentTime. Si se adelantaba Cr aquí, el progreso se guardaba
            duplicado y al reanudar el título podía saltar de posición. */
         var seekTo = Math.floor(t),
-          i = br + "?start=" + seekTo;
-        /* Conserva la pista de audio elegida: antes el reinicio volvía a la 0. */
-        Xi && (i += "&a=" + Xi);
+          i = xRelayUrl(br, seekTo, Xi ? "a=" + Xi : "");
+        /* Conserva la pista de audio elegida y aac=1 si fue activado. */
         (Gr(i),
           jr("Buscando " + ai(seekTo) + "…"),
           oi(seekTo, Hr()),
@@ -12833,34 +12795,56 @@
           (qr = setTimeout(Nr, 12e3)));
         return;
       }
-      var n = (xe.currentTime || 0) + Ir;
+      var baseTime =
+        vodSeekTarget >= 0 && (xe.seeking || Date.now() - vodSeekTargetAt < 2500)
+          ? vodSeekTarget
+          : xe.currentTime || 0;
+      var n = baseTime + Ir;
       Ir = 0;
-      var r = xe.duration || 0;
-      (n < 0 && (n = 0), r > 0 && n > r - 1 && (n = r - 1));
+      var r =
+        xe && isFinite(xe.duration) && xe.duration > 0 ? xe.duration : Hr();
+      (n < 0 && (n = 0), r > 0 && n > r - 1 && (n = Math.max(0, r - 1)));
+      vodSeekTarget = n;
+      vodSeekTargetAt = Date.now();
+      oi(n, r);
+      pi();
+      jr("Buscando " + ai(n) + "…");
+      if (xe.readyState < 1) {
+        X.resumePosition = n;
+        return;
+      }
       try {
         xe.currentTime = n;
-      } catch (e) { }
+        sn(n, r, !0);
+      } catch (e) {
+        X.resumePosition = n;
+      }
     } else Ir = 0;
   }
   function li(e) {
-    if (!xe) return;
-    /* Modo Fluido no es seekable dentro del pipe (Accept-Ranges: none): el
-       salto se resuelve en Rr() reiniciando el relay en la posición destino.
-       El aviso se muestra ya para que la TV no parezca congelada. */
-    if (br && "vod" === X.playerMode) {
-      var target = Math.max(0, Math.min(Hr() || 86400, Vr() + e));
-      (jr("Buscando " + ai(target) + "…"), pi());
+    if (!xe || "live" === X.playerMode) return;
+    /* Muestra la barra de progreso y la hora objetivo de inmediato en ambos
+       modos (Normal y Modo Fluido) y acumula pulsaciones consecutivas. */
+    if ("vod" === X.playerMode) {
+      var dur = Hr();
+      var maxDur = dur > 0 ? Math.max(0, dur - 1) : 86400;
+      var target = Math.max(0, Math.min(maxDur, Vr() + Ir + e));
+      (oi(target, dur), jr("Buscando " + ai(target) + "…"), pi());
     }
     ((Ir += e),
       Er && clearTimeout(Er),
-      (Er = setTimeout(Rr, 800)),
+      (Er = setTimeout(Rr, 450)),
       si(e > 0 ? "forward" : "backward"),
       setTimeout(function () {
         si("none");
       }, 600));
   }
   function Vr() {
-    return xe ? (br ? Cr + (xe.currentTime || 0) : xe.currentTime || 0) : 0;
+    if (!xe) return 0;
+    if (br) return Cr + (xe.currentTime || 0);
+    if (vodSeekTarget >= 0 && (xe.seeking || Date.now() - vodSeekTargetAt < 2500))
+      return vodSeekTarget;
+    return xe.currentTime || 0;
   }
   function Hr() {
     var meta =
@@ -12903,6 +12887,7 @@
     if (Ye && t) {
       var a = Math.max(60, Math.min(300, Math.round(0.05 * t)));
       oi((Ze = Math.max(0, Math.min(t - 1, Ze + e * a))), t);
+      jr("Pulsa OK para ir a " + ai(Ze));
     }
   }
   function zr(skipAbort) {
@@ -12925,6 +12910,8 @@
       si("none"),
       ri(),
       Er && (clearTimeout(Er), (Er = null), (Ir = 0)),
+      (vodSeekTarget = -1),
+      (vodSeekTargetAt = 0),
       Nr(),
       (wr = !1),
       (br = ""),
@@ -12957,6 +12944,7 @@
         (xe.onstalled = null),
         (xe.onloadeddata = null),
         (xe.oncanplay = null),
+        (xe.onseeked = null),
         (xe.onloadedmetadata = null),
         (xe.ondurationchange = null),
         (xe.onplaying = null),
@@ -13229,6 +13217,24 @@
         (xe.oncanplay = function () {
           (Nr(), Gn(), v());
         }),
+        (xe.onseeked = function () {
+          vodSeekTarget = -1;
+          vodSeekTargetAt = 0;
+          Dr();
+          if (
+            _e &&
+            _e.classList.contains("is-active") &&
+            /^Buscando\b/i.test(_e.textContent || "")
+          ) {
+            jr("");
+          }
+          if ("vod" === X.playerMode && xe) {
+            var cur = br ? Cr + (xe.currentTime || 0) : xe.currentTime || 0;
+            var tot = Hr();
+            oi(cur, tot);
+            sn(cur, tot, !0);
+          }
+        }),
         (xe.onloadedmetadata = function () {
           if ((Gn(), v(), "vod" === X.playerMode && "normal" === X.streamMode)) {
             var e = X.playerItem && X.playerItem.streamAudioInfo,
@@ -13305,9 +13311,17 @@
                 : (clearLiveStallWatch(), Gn(), v())),
               "vod" === X.playerMode)
           ) {
-            var e = br ? Cr + (xe.currentTime || 0) : xe.currentTime || 0,
+            var seekBusy =
+              0 !== Ir ||
+              (vodSeekTarget >= 0 &&
+                (xe.seeking || Date.now() - vodSeekTargetAt < 2500));
+            var e = seekBusy
+                ? Vr()
+                : br
+                  ? Cr + (xe.currentTime || 0)
+                  : xe.currentTime || 0,
               n = Hr();
-            (oi(e, n), yn(e), sn(e, n));
+            (seekBusy || oi(e, n), yn(e), seekBusy || sn(e, n));
           }
         }),
         (xe.onpause = function () {
@@ -13351,9 +13365,17 @@
                   xe &&
                   !xe.paused
                 ) {
-                  var e = br ? Cr + (xe.currentTime || 0) : xe.currentTime || 0,
+                  var seekBusy =
+                    0 !== Ir ||
+                    (vodSeekTarget >= 0 &&
+                      (xe.seeking || Date.now() - vodSeekTargetAt < 2500));
+                  var e = seekBusy
+                      ? Vr()
+                      : br
+                        ? Cr + (xe.currentTime || 0)
+                        : xe.currentTime || 0,
                     n = Hr();
-                  (oi(e, n), yn(e), sn(e, n));
+                  (seekBusy || oi(e, n), yn(e), seekBusy || sn(e, n));
                   /* Watchdog de pantalla negra / solo audio:
                      Si el video arranca en Modo Normal, ya lleva >= 3.5 s reproduciéndose (audio suena),
                      pero videoWidth === 0 (el decodificador de video no puede demuxar la pista de imagen),
@@ -13762,7 +13784,7 @@
         } catch (e) { }
         var o = n.proxyPath || n.url || "",
           s = Math.floor(Number(X.resumePosition) || 0);
-        if (/127\.0\.0\.1:8787\/s\//.test(o)) {
+        if (kr(o) && /\/s\//i.test(o)) {
           /* Si el vigilante de tirones pidió audio transcodificado, la URL
              lleva aac=1 desde el primer arranque de esa reapertura. */
           var startAt = s > 3 ? s : 0;

@@ -451,6 +451,32 @@ impl DnsDoh {
             .map_err(|e| format!("Error creando cliente HTTP: {}", e))
     }
 
+    pub async fn build_streaming_client(
+        &self,
+        connect_sni: &str,
+        ip: &str,
+        port: u16,
+        connect_timeout_ms: u64,
+        follow_redirects: bool,
+    ) -> Result<reqwest::Client, String> {
+        let mut builder = reqwest::Client::builder()
+            .http1_only()
+            .danger_accept_invalid_certs(true)
+            .connect_timeout(Duration::from_millis(connect_timeout_ms));
+
+        if !follow_redirects {
+            builder = builder.redirect(reqwest::redirect::Policy::none());
+        }
+
+        if let Ok(v4) = ip.parse::<Ipv4Addr>() {
+            builder = builder.resolve(connect_sni, SocketAddr::new(IpAddr::V4(v4), port));
+        }
+
+        builder
+            .build()
+            .map_err(|e| format!("Error creando cliente streaming HTTP: {}", e))
+    }
+
     pub async fn probe_tcp(&self, ip: &str, port: u16) -> Result<u64, String> {
         let start = now_ms();
         let addr = format!("{}:{}", ip, port);

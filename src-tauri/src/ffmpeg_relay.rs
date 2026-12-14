@@ -68,6 +68,7 @@ pub struct FfmpegRelay {
     session_order: Arc<RwLock<Vec<String>>>,
     active_child: Arc<Mutex<Option<ActiveProcess>>>,
     next_gen: Arc<AtomicU64>,
+    latest_req_gen: Arc<AtomicU64>,
     relay_port: Arc<AtomicU64>,
     relay_log: Arc<RwLock<Vec<String>>>,
 }
@@ -83,6 +84,7 @@ impl FfmpegRelay {
             session_order: Arc::new(RwLock::new(Vec::new())),
             active_child: Arc::new(Mutex::new(None)),
             next_gen: Arc::new(AtomicU64::new(1)),
+            latest_req_gen: Arc::new(AtomicU64::new(0)),
             relay_port: Arc::new(AtomicU64::new(0)),
             relay_log: Arc::new(RwLock::new(Vec::new())),
         }
@@ -488,9 +490,10 @@ impl FfmpegRelay {
             if !is_ts && plan.bsf {
                 args.extend(["-bsf:a".into(), "aac_adtstoasc".into()]);
             }
-            if !is_ts {
-                args.extend(["-avoid_negative_ts".into(), "make_zero".into()]);
-            }
+        }
+
+        if !is_ts {
+            args.extend(["-avoid_negative_ts".into(), "make_zero".into()]);
         }
 
         args.extend(["-flush_packets".into(), "1".into()]);
@@ -596,10 +599,19 @@ impl FfmpegRelay {
             push_plan(&mut plans, audio_idx, true, false);
         }
 
+        let req_gen = self.latest_req_gen.fetch_add(1, Ordering::SeqCst) + 1;
         self.stop_current().await;
         let deadline = now_ms() + START_BUDGET_MS;
 
         for (idx, plan) in plans.iter().enumerate() {
+            if self.latest_req_gen.load(Ordering::SeqCst) != req_gen {
+                return (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    [(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")],
+                    "superseded",
+                )
+                    .into_response();
+            }
             let now = now_ms();
             if now >= deadline {
                 break;
@@ -672,11 +684,22 @@ impl FfmpegRelay {
                 });
             }
 
-            let cap_ms = if idx == 0 { 18_000 } else { 10_000 };
+            let cap_ms = if idx == 0 { 10_000 } else { 8_000 };
             let wait_ms = (deadline.saturating_sub(now_ms())).min(cap_ms).max(4_000);
 
             let mut first_buf = vec![0u8; 64 * 1024];
             let first_read = timeout(Duration::from_millis(wait_ms), stdout.read(&mut first_buf)).await;
+
+            if self.latest_req_gen.load(Ordering::SeqCst) != req_gen {
+                let _ = child.start_kill();
+                let _ = child.wait().await;
+                return (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    [(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")],
+                    "superseded",
+                )
+                    .into_response();
+            }
 
             match first_read {
                 Ok(Ok(n)) if n > 0 => {
@@ -685,6 +708,17 @@ impl FfmpegRelay {
                     let gen_id = self.next_gen.fetch_add(1, Ordering::Relaxed);
                     {
                         let mut guard = self.active_child.lock().await;
+                        if self.latest_req_gen.load(Ordering::SeqCst) != req_gen {
+                            drop(guard);
+                            let _ = child.start_kill();
+                            let _ = child.wait().await;
+                            return (
+                                StatusCode::SERVICE_UNAVAILABLE,
+                                [(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")],
+                                "superseded",
+                            )
+                                .into_response();
+                        }
                         if let Some(mut prev) = guard.take() {
                             let _ = prev.child.start_kill();
                         }
@@ -782,6 +816,7 @@ async fn serve_relay_file(
 }
 
 async fn abort_relay(State(relay): State<FfmpegRelay>) -> Response {
+    relay.latest_req_gen.fetch_add(1, Ordering::SeqCst);
     relay.stop_current().await;
     (
         StatusCode::OK,
