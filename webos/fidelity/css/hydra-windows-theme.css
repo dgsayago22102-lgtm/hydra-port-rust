@@ -275,25 +275,47 @@ body,
 
 .tabs-brand {
   margin-right: 22px !important;
+  height: 58px !important;
+  align-items: center !important;
+}
+
+.tabs-logo-col {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  margin-right: 12px !important;
+  flex-shrink: 0 !important;
 }
 
 .tabs-mark {
-  width: 50px !important;
-  height: 50px !important;
-  min-width: 50px !important;
-  min-height: 50px !important;
-  padding: 3px !important;
-  border-radius: 14px !important;
+  width: 40px !important;
+  height: 40px !important;
+  min-width: 40px !important;
+  min-height: 40px !important;
+  padding: 2px !important;
+  margin-right: 0 !important;
+  border-radius: 11px !important;
   background: linear-gradient(145deg, rgba(14, 165, 233, 0.2) 0%, rgba(15, 23, 42, 0.9) 100%) !important;
   border: 1px solid rgba(56, 189, 248, 0.36) !important;
-  box-shadow: 0 4px 18px rgba(0, 120, 212, 0.28) !important;
+  box-shadow: 0 4px 16px rgba(0, 120, 212, 0.28) !important;
 }
 
 .tabs-mark img,
 .tabs-mark-img {
-  max-width: 44px !important;
-  max-height: 44px !important;
+  max-width: 36px !important;
+  max-height: 36px !important;
   border-radius: 8px !important;
+}
+
+.tabs-logo-ver {
+  margin-top: 3px !important;
+  font-size: 11px !important;
+  font-weight: 800 !important;
+  line-height: 1 !important;
+  letter-spacing: 0.5px !important;
+  color: #7dd3fc !important;
+  white-space: nowrap !important;
 }
 
 .tabs-word {
@@ -635,9 +657,109 @@ body,
 .settings-right .panel-box,
 .account-metric-card,
 .account-card,
-.sp-about-update-box {
+.sp-about-update-box,
+.sp-updates-card {
   background: rgba(15, 23, 42, 0.68) !important;
   border: 1px solid var(--hw-border) !important;
+}
+
+.sp-updates-card {
+  position: absolute !important;
+  left: 52px !important;
+  right: 52px !important;
+  top: 320px !important;
+  margin-top: 0 !important;
+  padding: 32px 36px !important;
+  border-radius: 18px !important;
+  max-width: 1080px !important;
+  box-sizing: border-box !important;
+}
+
+.sp-updates-status {
+  margin-top: 16px !important;
+  font-size: 23px !important;
+  line-height: 1.45 !important;
+  color: #e2e8f0 !important;
+  font-weight: 600 !important;
+}
+
+.sp-updates-status.is-available {
+  color: #fde68a !important;
+}
+
+.sp-updates-status.is-error {
+  color: #fca5a5 !important;
+}
+
+.sp-updates-changelog {
+  margin-top: 14px !important;
+  padding: 14px 18px !important;
+  border-radius: 12px !important;
+  background: rgba(8, 13, 26, 0.72) !important;
+  border: 1px solid rgba(148, 197, 255, 0.16) !important;
+  color: #cbd5e1 !important;
+  font-size: 20px !important;
+  line-height: 1.45 !important;
+  white-space: pre-wrap !important;
+  max-height: 180px !important;
+  overflow-y: auto !important;
+}
+
+.sp-update-progress-wrap {
+  margin-top: 18px !important;
+}
+
+.sp-update-progress-bar {
+  width: 100% !important;
+  height: 12px !important;
+  border-radius: 999px !important;
+  background: rgba(15, 23, 42, 0.95) !important;
+  border: 1px solid rgba(56, 189, 248, 0.28) !important;
+  overflow: hidden !important;
+}
+
+.sp-update-progress-fill {
+  height: 100% !important;
+  width: 0%;
+  background: linear-gradient(90deg, #0078d4 0%, #38bdf8 100%) !important;
+  transition: width 0.22s ease !important;
+}
+
+.sp-update-progress-text {
+  margin-top: 10px !important;
+  font-size: 20px !important;
+  color: #7dd3fc !important;
+  font-weight: 600 !important;
+}
+
+.sp-updates-actions {
+  display: flex !important;
+  flex-direction: row !important;
+  gap: 18px !important;
+  margin-top: 24px !important;
+}
+
+.sp-update-btn {
+  padding: 16px 28px !important;
+  border-radius: 12px !important;
+  background: rgba(14, 165, 233, 0.18) !important;
+  border: 1px solid rgba(56, 189, 248, 0.45) !important;
+  color: #f8fafc !important;
+  font-size: 22px !important;
+  font-weight: 700 !important;
+  cursor: pointer !important;
+}
+
+.sp-update-btn.is-primary {
+  background: var(--hw-grad-soft) !important;
+  border-color: var(--hw-sky-light) !important;
+}
+
+.sp-update-btn.is-focused,
+.sp-update-btn:hover {
+  background: var(--hw-grad-primary) !important;
+  border: 2px solid #ffffff !important;
+  box-shadow: var(--hw-glow-azure) !important;
 }
 
 .account-avatar {
@@ -746,7 +868,7 @@ body,
 }
 
 .live-list {
-  background: rgba(9, 15, 29, 0.84) !important;
+  background: rgba(9, 15, 29, 0.92) !important;
   border: 1px solid var(--hw-border) !important;
 }
 
@@ -863,9 +985,7 @@ body,
 .dialog-url-kb-overlay,
 .player-categories,
 .catalog-filter-dialog {
-  background: rgba(4, 8, 17, 0.9) !important;
-  -webkit-backdrop-filter: blur(28px) !important;
-  backdrop-filter: blur(28px) !important;
+  background: rgba(4, 8, 17, 0.94) !important;
 }
 
 .dialog-playsettings-box,

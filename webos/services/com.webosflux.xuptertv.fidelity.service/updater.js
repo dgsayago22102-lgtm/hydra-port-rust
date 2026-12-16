@@ -6,11 +6,10 @@ var http = require("http"),
   path = require("path"),
   spawn = require("child_process").spawn,
   dnsx = require("./dnsx"),
-  UPDATE_MANIFEST_URLS = [
-    "https://raw.githubusercontent.com/cristianco7/XUPER-HYDRA-PORT-WEBOS/main/version.json",
-    "https://raw.githubusercontent.com/cristianco7/XUPER-HYDRA-PORT-WEBOS/feature/catalog-webos-compat/version.json",
-    "https://cdn.jsdelivr.net/gh/cristianco7/XUPER-HYDRA-PORT-WEBOS@main/version.json",
-  ],
+  GITHUB_LATEST_RELEASE_URL =
+    "https://api.github.com/repos/dgsayago22102-lgtm/hydra-port-rust/releases/latest",
+  GITHUB_RELEASES_PAGE_URL =
+    "https://github.com/dgsayago22102-lgtm/hydra-port-rust/releases",
   TARGET_IPK_PATH = "/tmp/xuper-ota.ipk",
   APP_ID = "com.webosflux.xuptertv.fidelity",
   INSTALLED_APPINFO_PATHS = [
@@ -106,9 +105,8 @@ var resolveHostIp = function (e, t) {
           rejectUnauthorized: !1,
           headers: {
             Host: r.hostname,
-            "User-Agent":
-              "Mozilla/5.0 (SmartHub; SMART-TV; webOS) XuperTV-OTA/1.0",
-            Accept: "application/json, text/plain, */*",
+            "User-Agent": "HydraPortWindows/3.1.97",
+            Accept: "application/vnd.github+json, application/json",
           },
           timeout: 12e3,
         },
@@ -118,14 +116,10 @@ var resolveHostIp = function (e, t) {
             return fetchJson(a, t, n - 1);
           }
           if (404 === r.statusCode)
-            return t(
-              new Error(
-                'No se encontró version.json en GitHub (HTTP 404). Debes hacer "git push" a tu repositorio.'
-              )
-            );
+            return t(null, { _httpStatus: 404 });
           if (r.statusCode < 200 || r.statusCode >= 300)
             return t(
-              new Error("HTTP " + r.statusCode + " al consultar actualización")
+              new Error("HTTP " + r.statusCode + " al consultar GitHub Releases")
             );
           var o = "";
           (r.setEncoding("utf8"),
@@ -139,7 +133,7 @@ var resolveHostIp = function (e, t) {
               } catch (e) {
                 return t(
                   new Error(
-                    "Formato JSON inválido en servidor de actualización: " +
+                    "Formato JSON inválido en GitHub Releases: " +
                       (e && e.message)
                   )
                 );
@@ -156,37 +150,91 @@ var resolveHostIp = function (e, t) {
           } catch (e) {}
           t(
             new Error(
-              "Tiempo de espera agotado al consultar servidor de actualización"
+              "Tiempo de espera agotado al consultar GitHub Releases"
             )
           );
         }));
     });
   },
-  checkManifestInList = function (e, t, n, r) {
-    if (t >= e.length) {
-      var a =
-        (n && n.message) ||
-        "No se pudo contactar con los servidores de actualización";
-      return r(new Error(a));
+  selectWindowsAsset = function (assets) {
+    if (!assets || !assets.length) return null;
+    var best = null,
+      i,
+      a,
+      name,
+      dl,
+      lower,
+      score;
+    for (i = 0; i < assets.length; i++) {
+      a = assets[i];
+      name = a && a.name ? String(a.name).trim() : "";
+      dl = a && a.browser_download_url ? String(a.browser_download_url).trim() : "";
+      if (!name || !dl) continue;
+      lower = name.toLowerCase();
+      score = 0;
+      if (
+        lower.slice(-10) === "-setup.exe" ||
+        (lower.slice(-4) === ".exe" && lower.indexOf("setup") !== -1)
+      ) {
+        score =
+          lower.indexOf("x64") !== -1 ||
+          lower.indexOf("win") !== -1 ||
+          lower.indexOf("hydra") !== -1
+            ? 100
+            : 90;
+      } else if (lower.slice(-4) === ".exe" && lower.indexOf("portable") === -1) {
+        score = 80;
+      } else if (lower.slice(-4) === ".msi") {
+        score = 70;
+      } else if (lower.slice(-4) === ".exe") {
+        score = 60;
+      }
+      if (!score) continue;
+      if (!best || score > best.score) {
+        best = {
+          score: score,
+          name: name,
+          url: dl,
+          size: Number(a.size) || 0,
+        };
+      }
     }
-    var o = e[t] + "?t=" + Date.now();
-    fetchJson(o, function (a, o) {
-      if (!a && o && o.version) return r(null, o);
-      checkManifestInList(e, t + 1, a || n, r);
-    });
+    return best;
   };
 function checkUpdate(e, t) {
-  checkManifestInList(UPDATE_MANIFEST_URLS, 0, null, function (n, r) {
+  fetchJson(GITHUB_LATEST_RELEASE_URL, function (n, r) {
     if (n) return t(n);
-    var a = r.version || "0.0.0",
-      o = compareSemVer(a, e) > 0;
+    if (!r || 404 === r._httpStatus) {
+      return t(null, {
+        updateAvailable: !1,
+        currentVersion: e,
+        latestVersion: e,
+        downloadUrl: "",
+        assetName: "",
+        assetSize: 0,
+        sha256: "",
+        changelog: "",
+        releaseDate: "",
+        htmlUrl: GITHUB_RELEASES_PAGE_URL,
+        noReleasesYet: !0,
+      });
+    }
+    var a = String(r.tag_name || e).replace(/^v/i, ""),
+      bestAsset = selectWindowsAsset(r.assets),
+      dl = bestAsset ? bestAsset.url : "",
+      o = !!dl && compareSemVer(a, e) > 0;
     t(null, {
       updateAvailable: o,
       currentVersion: e,
-      latestVersion: a,
-      ipkUrl: r.ipkUrl || "",
-      changelog: r.changelog || "",
-      releaseDate: r.releaseDate || "",
+      latestVersion: a || e,
+      downloadUrl: dl,
+      assetName: bestAsset ? bestAsset.name : "",
+      assetSize: bestAsset ? bestAsset.size : 0,
+      sha256: "",
+      changelog: String(r.body || "").trim(),
+      releaseDate: String(r.published_at || "").slice(0, 10),
+      htmlUrl: String(r.html_url || GITHUB_RELEASES_PAGE_URL),
+      noReleasesYet: !1,
     });
   });
 }

@@ -3,6 +3,7 @@
 // without modifying the webOS packaging or requiring `webos-service`.
 import fs from "node:fs";
 import http from "node:http";
+import https from "node:https";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
@@ -268,6 +269,204 @@ function adaptResponseForBrowser(methodName, data) {
   return data;
 }
 
+const GITHUB_UPDATE_OWNER = "dgsayago22102-lgtm";
+const GITHUB_UPDATE_REPO = "hydra-port-rust";
+const GITHUB_RELEASES_HTML = `https://github.com/${GITHUB_UPDATE_OWNER}/${GITHUB_UPDATE_REPO}/releases`;
+const GITHUB_LATEST_API = `https://api.github.com/repos/${GITHUB_UPDATE_OWNER}/${GITHUB_UPDATE_REPO}/releases/latest`;
+let cachedUpdateCheck = null;
+
+function readCurrentAppVersion() {
+  try {
+    const cargo = fs.readFileSync(path.join(rootDir, "src-tauri", "Cargo.toml"), "utf8");
+    const m = /^version\s*=\s*"([^"]+)"/m.exec(cargo);
+    if (m && m[1]) return m[1].trim();
+  } catch {}
+  try {
+    const ver = JSON.parse(fs.readFileSync(path.join(rootDir, "version.json"), "utf8"));
+    if (ver && ver.version) return String(ver.version).trim();
+  } catch {}
+  return "3.1.97";
+}
+
+function parseSemVerTuple(raw) {
+  const cleaned = String(raw || "")
+    .trim()
+    .replace(/^v/i, "")
+    .split(/[-+]/)[0];
+  const parts = cleaned.split(".");
+  return [
+    parseInt(parts[0], 10) || 0,
+    parseInt(parts[1], 10) || 0,
+    parseInt(parts[2], 10) || 0,
+  ];
+}
+
+function isNewerSemVer(latest, current) {
+  const a = parseSemVerTuple(latest);
+  const b = parseSemVerTuple(current);
+  for (let i = 0; i < 3; i++) {
+    if (a[i] > b[i]) return true;
+    if (a[i] < b[i]) return false;
+  }
+  return false;
+}
+
+function isAllowedGithubUrl(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl || ""));
+    if (u.protocol !== "https:") return false;
+    const host = u.hostname.toLowerCase();
+    return (
+      host === "github.com" ||
+      host === "api.github.com" ||
+      host === "raw.githubusercontent.com" ||
+      host.endsWith(".githubusercontent.com")
+    );
+  } catch {
+    return false;
+  }
+}
+
+function selectWindowsReleaseAsset(assets) {
+  if (!Array.isArray(assets)) return null;
+  let best = null;
+  for (const asset of assets) {
+    const name = String((asset && asset.name) || "").trim();
+    const dl = String((asset && asset.browser_download_url) || "").trim();
+    if (!name || !dl || !isAllowedGithubUrl(dl)) continue;
+    const lower = name.toLowerCase();
+    let score = 0;
+    if (lower.endsWith("-setup.exe") || (lower.endsWith(".exe") && lower.includes("setup"))) {
+      score = lower.includes("x64") || lower.includes("win") || lower.includes("hydra") ? 100 : 90;
+    } else if (lower.endsWith(".exe") && !lower.includes("portable")) {
+      score = 80;
+    } else if (lower.endsWith(".msi")) {
+      score = 70;
+    } else if (lower.endsWith(".exe")) {
+      score = 60;
+    }
+    if (!score) continue;
+    const size = Number(asset.size) || 0;
+    const digestRaw = String((asset && asset.digest) || "");
+    let sha256 = "";
+    if (digestRaw.startsWith("sha256:")) {
+      const hex = digestRaw.slice(7).trim().toLowerCase();
+      if (/^[0-9a-f]{64}$/.test(hex)) sha256 = hex;
+    }
+    if (!best || score > best.score) {
+      best = { score, name, url: dl, size, sha256 };
+    }
+  }
+  return best;
+}
+
+function fetchGithubJson(targetUrl, currentVersion, redirectsLeft = 5) {
+  return new Promise((resolve, reject) => {
+    if (!isAllowedGithubUrl(targetUrl)) {
+      reject(new Error("URL fuera de dominios oficiales de GitHub"));
+      return;
+    }
+    const req = https.get(
+      targetUrl,
+      {
+        headers: {
+          "User-Agent": `HydraPortWindows/${currentVersion}`,
+          Accept: "application/vnd.github+json",
+        },
+        timeout: 15000,
+      },
+      (upRes) => {
+        if (upRes.statusCode >= 300 && upRes.statusCode < 400 && upRes.headers.location) {
+          upRes.resume();
+          if (redirectsLeft <= 0) {
+            reject(new Error("Demasiadas redirecciones desde GitHub Releases"));
+            return;
+          }
+          const nextUrl = new URL(upRes.headers.location, targetUrl).toString();
+          fetchGithubJson(nextUrl, currentVersion, redirectsLeft - 1).then(resolve, reject);
+          return;
+        }
+        const chunks = [];
+        upRes.on("data", (c) => chunks.push(c));
+        upRes.on("end", () => {
+          const text = Buffer.concat(chunks).toString("utf8");
+          if (upRes.statusCode === 404) {
+            resolve({ status: 404, data: null });
+            return;
+          }
+          if (upRes.statusCode < 200 || upRes.statusCode >= 300) {
+            reject(new Error(`GitHub respondió HTTP ${upRes.statusCode}`));
+            return;
+          }
+          try {
+            resolve({ status: upRes.statusCode, data: JSON.parse(text) });
+          } catch (err) {
+            reject(new Error(`Respuesta inválida de GitHub: ${err && err.message ? err.message : err}`));
+          }
+        });
+      }
+    );
+    req.on("error", (err) => {
+      reject(new Error(`No se pudo consultar GitHub Releases: ${err && err.message ? err.message : err}`));
+    });
+    req.on("timeout", () => {
+      try { req.destroy(); } catch {}
+      reject(new Error("Tiempo de espera agotado al consultar GitHub Releases"));
+    });
+  });
+}
+
+async function checkGithubReleaseUpdate(force) {
+  const current = readCurrentAppVersion();
+  if (!force && cachedUpdateCheck && Date.now() - cachedUpdateCheck.at < 300000) {
+    return cachedUpdateCheck.data;
+  }
+  const res = await fetchGithubJson(GITHUB_LATEST_API, current);
+  if (res.status === 404 || !res.data) {
+    const empty = {
+      returnValue: true,
+      updateAvailable: false,
+      currentVersion: current,
+      latestVersion: current,
+      downloadUrl: "",
+      assetName: "",
+      assetSize: 0,
+      sha256: "",
+      changelog: "",
+      releaseDate: "",
+      htmlUrl: GITHUB_RELEASES_HTML,
+      noReleasesYet: true,
+    };
+    cachedUpdateCheck = { at: Date.now(), data: empty };
+    return empty;
+  }
+  const rel = res.data;
+  const tag = String(rel.tag_name || current).trim().replace(/^v/i, "");
+  const latest = tag || current;
+  const changelog = String(rel.body || "").trim();
+  const releaseDate = String(rel.published_at || "").slice(0, 10);
+  const htmlUrl = String(rel.html_url || GITHUB_RELEASES_HTML);
+  const bestAsset = selectWindowsReleaseAsset(rel.assets);
+  const downloadUrl = bestAsset ? bestAsset.url : "";
+  const updateAvailable = Boolean(latest && isNewerSemVer(latest, current) && downloadUrl);
+  const payload = {
+    returnValue: true,
+    updateAvailable,
+    currentVersion: current,
+    latestVersion: latest,
+    downloadUrl,
+    assetName: bestAsset ? bestAsset.name : "",
+    assetSize: bestAsset ? bestAsset.size : 0,
+    sha256: bestAsset ? bestAsset.sha256 : "",
+    changelog,
+    releaseDate,
+    htmlUrl,
+    noReleasesYet: false,
+  };
+  cachedUpdateCheck = { at: Date.now(), data: payload };
+  return payload;
+}
+
 let cachedProxyMod = null;
 function getProxyPort() {
   try {
@@ -422,6 +621,62 @@ const server = http.createServer((req, res) => {
 
   const pathname = urlObj.pathname || "/";
   const methodName = pathname.replace(/^\/+/, "").replace(/\/+$/, "");
+
+  if (
+    methodName === "checkUpdate" ||
+    methodName === "updateStatus" ||
+    methodName === "installUpdate" ||
+    methodName === "invalidateLive"
+  ) {
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", async () => {
+      const bodyText = chunks.length ? Buffer.concat(chunks).toString("utf8") : "";
+      const payload = parsePayload(req, urlObj, bodyText);
+      if (methodName === "checkUpdate") {
+        const force =
+          payload.force === true ||
+          payload.force === 1 ||
+          payload.force === "1" ||
+          payload.force === "true";
+        try {
+          const info = await checkGithubReleaseUpdate(force);
+          sendJson(res, 200, info);
+        } catch (err) {
+          sendJson(res, 200, {
+            returnValue: false,
+            errorText: (err && err.message) || "Error al consultar GitHub Releases",
+          });
+        }
+        return;
+      }
+      if (methodName === "updateStatus") {
+        sendJson(res, 200, {
+          returnValue: true,
+          status: {
+            phase: "idle",
+            percent: 0,
+            downloadedBytes: 0,
+            totalBytes: 0,
+            message: "",
+            error: "",
+            targetVersion: "",
+          },
+        });
+        return;
+      }
+      if (methodName === "installUpdate") {
+        sendJson(res, 200, {
+          returnValue: false,
+          errorText:
+            "La descarga e instalación automática de actualizaciones (.exe / .msi) se ejecuta desde la aplicación de escritorio Hydra Port Windows.",
+        });
+        return;
+      }
+      sendJson(res, 200, { returnValue: true });
+    });
+    return;
+  }
 
   if (methodName && Object.prototype.hasOwnProperty.call(lunaHandlers, methodName)) {
     const chunks = [];

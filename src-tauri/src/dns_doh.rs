@@ -108,12 +108,23 @@ pub struct DnsSummaryEntry {
     pub age_ms: u64,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct ClientPoolKey {
+    connect_sni: String,
+    ip: String,
+    port: u16,
+    timeout_ms: u64,
+    follow_redirects: bool,
+    streaming: bool,
+}
+
 #[derive(Clone)]
 pub struct DnsDoh {
     cache: Arc<RwLock<HashMap<String, CacheEntry>>>,
     dial_index: Arc<RwLock<HashMap<String, usize>>>,
     provider_down: Arc<RwLock<HashMap<String, u64>>>,
     mode: Arc<RwLock<String>>,
+    client_pool: Arc<RwLock<HashMap<ClientPoolKey, reqwest::Client>>>,
 }
 
 impl Default for DnsDoh {
@@ -129,6 +140,7 @@ impl DnsDoh {
             dial_index: Arc::new(RwLock::new(HashMap::new())),
             provider_down: Arc::new(RwLock::new(HashMap::new())),
             mode: Arc::new(RwLock::new("auto".to_string())),
+            client_pool: Arc::new(RwLock::new(HashMap::new())),
         }
     }
 
@@ -145,9 +157,14 @@ impl DnsDoh {
         let mut cache = self.cache.write().await;
         if let Some(h) = host {
             cache.remove(h);
+            self.client_pool
+                .write()
+                .await
+                .retain(|k, _| !k.connect_sni.eq_ignore_ascii_case(h));
         } else {
             cache.clear();
             self.dial_index.write().await.clear();
+            self.client_pool.write().await.clear();
         }
     }
 
@@ -433,9 +450,25 @@ impl DnsDoh {
         timeout_ms: u64,
         follow_redirects: bool,
     ) -> Result<reqwest::Client, String> {
+        let key = ClientPoolKey {
+            connect_sni: connect_sni.to_string(),
+            ip: ip.to_string(),
+            port,
+            timeout_ms,
+            follow_redirects,
+            streaming: false,
+        };
+        if let Some(existing) = self.client_pool.read().await.get(&key).cloned() {
+            return Ok(existing);
+        }
+
         let mut builder = reqwest::Client::builder()
             .http1_only()
             .danger_accept_invalid_certs(true)
+            .pool_max_idle_per_host(8)
+            .pool_idle_timeout(Duration::from_secs(60))
+            .tcp_keepalive(Duration::from_secs(30))
+            .tcp_nodelay(true)
             .timeout(Duration::from_millis(timeout_ms));
 
         if !follow_redirects {
@@ -446,9 +479,16 @@ impl DnsDoh {
             builder = builder.resolve(connect_sni, SocketAddr::new(IpAddr::V4(v4), port));
         }
 
-        builder
+        let client = builder
             .build()
-            .map_err(|e| format!("Error creando cliente HTTP: {}", e))
+            .map_err(|e| format!("Error creando cliente HTTP: {}", e))?;
+
+        let mut pool = self.client_pool.write().await;
+        if pool.len() >= 128 {
+            pool.clear();
+        }
+        pool.insert(key, client.clone());
+        Ok(client)
     }
 
     pub async fn build_streaming_client(
@@ -459,9 +499,25 @@ impl DnsDoh {
         connect_timeout_ms: u64,
         follow_redirects: bool,
     ) -> Result<reqwest::Client, String> {
+        let key = ClientPoolKey {
+            connect_sni: connect_sni.to_string(),
+            ip: ip.to_string(),
+            port,
+            timeout_ms: connect_timeout_ms,
+            follow_redirects,
+            streaming: true,
+        };
+        if let Some(existing) = self.client_pool.read().await.get(&key).cloned() {
+            return Ok(existing);
+        }
+
         let mut builder = reqwest::Client::builder()
             .http1_only()
             .danger_accept_invalid_certs(true)
+            .pool_max_idle_per_host(8)
+            .pool_idle_timeout(Duration::from_secs(60))
+            .tcp_keepalive(Duration::from_secs(30))
+            .tcp_nodelay(true)
             .connect_timeout(Duration::from_millis(connect_timeout_ms));
 
         if !follow_redirects {
@@ -472,9 +528,16 @@ impl DnsDoh {
             builder = builder.resolve(connect_sni, SocketAddr::new(IpAddr::V4(v4), port));
         }
 
-        builder
+        let client = builder
             .build()
-            .map_err(|e| format!("Error creando cliente streaming HTTP: {}", e))
+            .map_err(|e| format!("Error creando cliente streaming HTTP: {}", e))?;
+
+        let mut pool = self.client_pool.write().await;
+        if pool.len() >= 128 {
+            pool.clear();
+        }
+        pool.insert(key, client.clone());
+        Ok(client)
     }
 
     pub async fn probe_tcp(&self, ip: &str, port: u16) -> Result<u64, String> {

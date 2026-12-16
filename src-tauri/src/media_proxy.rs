@@ -7,7 +7,7 @@ use axum::{
     Router,
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-use futures_util::TryStreamExt;
+use futures_util::StreamExt;
 use rand::RngCore;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -50,6 +50,7 @@ pub struct StreamEntry {
     pub manifest_count: u64,
     pub child_ips: HashMap<String, String>,
     pub hls_state: HlsSeqState,
+    pub gen_id: u64,
     pub created_at: u64,
 }
 
@@ -163,6 +164,7 @@ impl MediaProxy {
         is_247: bool,
     ) -> String {
         let token = Self::random_token24();
+        let gen_id = self.active_gen.load(Ordering::Relaxed);
         let entry = StreamEntry {
             url: url.to_string(),
             backup_urls: backups,
@@ -180,6 +182,7 @@ impl MediaProxy {
                 hls_seq_map: HashMap::new(),
                 hls_seq_next: None,
             },
+            gen_id,
             created_at: now_ms(),
         };
 
@@ -524,6 +527,24 @@ impl MediaProxy {
         (lines.join("\n"), orig_lines)
     }
 
+    fn apply_backup_to_url(cur_url: &str, backup_url: &str, is_hls_child: bool) -> String {
+        if !is_hls_child {
+            return backup_url.to_string();
+        }
+        let (Ok(mut child_parsed), Ok(backup_parsed)) =
+            (url::Url::parse(cur_url), url::Url::parse(backup_url))
+        else {
+            return cur_url.to_string();
+        };
+        if let Some(b_host) = backup_parsed.host_str() {
+            let _ = child_parsed.set_scheme(backup_parsed.scheme());
+            let _ = child_parsed.set_host(Some(b_host));
+            let _ = child_parsed.set_port(backup_parsed.port());
+        }
+        child_parsed.to_string()
+    }
+
+    #[allow(clippy::too_many_arguments)]
     async fn forward_request(
         &self,
         method: Method,
@@ -533,6 +554,8 @@ impl MediaProxy {
         base_headers: HashMap<String, String>,
         resolved_ip: String,
         backups: Vec<BackupMedia>,
+        start_backup_idx: usize,
+        entry_gen: u64,
         is_live: bool,
         is_247: bool,
         is_hls_child: bool,
@@ -543,7 +566,7 @@ impl MediaProxy {
         let mut mask_sni = false;
         let mut retried_protocol = false;
         let mut dns_retried = false;
-        let mut backup_idx = 0usize;
+        let mut backup_idx = start_backup_idx.min(backups.len());
         let mut redirects = 0usize;
 
         let range_hdr = req_headers
@@ -558,6 +581,14 @@ impl MediaProxy {
         let t0 = now_ms();
 
         loop {
+            if entry_gen < self.active_gen.load(Ordering::Relaxed) {
+                return (
+                    StatusCode::GONE,
+                    [(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")],
+                    "aborted",
+                )
+                    .into_response();
+            }
             cur_ip = self.resolve_host_ip(&cur_url, &cur_ip).await;
             let Ok(orig_parsed) = url::Url::parse(&cur_url) else {
                 return (
@@ -696,28 +727,34 @@ impl MediaProxy {
                         continue;
                     }
 
-                    if !is_hls_child
-                        && status_code >= 400
+                    if status_code >= 400
                         && status_code != 416
                         && backup_idx < backups.len()
                     {
                         let b = &backups[backup_idx];
                         backup_idx += 1;
-                        cur_url = b.url.clone();
-                        if !b.headers.is_empty() {
-                            cur_headers = b.headers.clone();
+                        let next_url = Self::apply_backup_to_url(&cur_url, &b.url, is_hls_child);
+                        let moved_host = next_url != cur_url || !is_hls_child;
+                        if moved_host {
+                            cur_url = next_url;
+                            if !b.headers.is_empty() {
+                                cur_headers = b.headers.clone();
+                            }
+                            cur_ip.clear();
+                            retried_protocol = false;
+                            mask_sni = false;
+                            dns_retried = false;
+                            redirects = 0;
+                            if let Some(entry) = self.tokens.write().await.get_mut(token) {
+                                entry.url = b.url.clone();
+                                entry.backup_index = backup_idx;
+                                if !b.headers.is_empty() {
+                                    entry.headers = b.headers.clone();
+                                }
+                                entry.resolved_ip.clear();
+                            }
+                            continue;
                         }
-                        cur_ip.clear();
-                        retried_protocol = false;
-                        mask_sni = false;
-                        dns_retried = false;
-                        redirects = 0;
-                        if let Some(entry) = self.tokens.write().await.get_mut(token) {
-                            entry.url = cur_url.clone();
-                            entry.headers = cur_headers.clone();
-                            entry.resolved_ip.clear();
-                        }
-                        continue;
                     }
 
                     if status_code >= 400 {
@@ -864,9 +901,17 @@ impl MediaProxy {
                         }
                     }
 
-                    let stream = resp
-                        .bytes_stream()
-                        .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e));
+                    let active_gen_ref = self.active_gen.clone();
+                    let stream = resp.bytes_stream().map(move |chunk| {
+                        if entry_gen < active_gen_ref.load(Ordering::Relaxed) {
+                            Err(std::io::Error::new(
+                                std::io::ErrorKind::ConnectionAborted,
+                                "stream aborted",
+                            ))
+                        } else {
+                            chunk.map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))
+                        }
+                    });
                     let mut builder = Response::builder()
                         .status(StatusCode::from_u16(status_code).unwrap_or(StatusCode::OK))
                         .header(header::CONTENT_TYPE, out_ct)
@@ -919,21 +964,28 @@ impl MediaProxy {
                     if backup_idx < backups.len() {
                         let b = &backups[backup_idx];
                         backup_idx += 1;
-                        cur_url = b.url.clone();
-                        if !b.headers.is_empty() {
-                            cur_headers = b.headers.clone();
+                        let next_url = Self::apply_backup_to_url(&cur_url, &b.url, is_hls_child);
+                        let moved_host = next_url != cur_url || !is_hls_child;
+                        if moved_host {
+                            cur_url = next_url;
+                            if !b.headers.is_empty() {
+                                cur_headers = b.headers.clone();
+                            }
+                            cur_ip.clear();
+                            retried_protocol = false;
+                            mask_sni = false;
+                            dns_retried = false;
+                            redirects = 0;
+                            if let Some(entry) = self.tokens.write().await.get_mut(token) {
+                                entry.url = b.url.clone();
+                                entry.backup_index = backup_idx;
+                                if !b.headers.is_empty() {
+                                    entry.headers = b.headers.clone();
+                                }
+                                entry.resolved_ip.clear();
+                            }
+                            continue;
                         }
-                        cur_ip.clear();
-                        retried_protocol = false;
-                        mask_sni = false;
-                        dns_retried = false;
-                        redirects = 0;
-                        if let Some(entry) = self.tokens.write().await.get_mut(token) {
-                            entry.url = cur_url.clone();
-                            entry.headers = cur_headers.clone();
-                            entry.resolved_ip.clear();
-                        }
-                        continue;
                     }
 
                     return (
@@ -957,6 +1009,14 @@ impl MediaProxy {
             )
                 .into_response();
         };
+        if entry.gen_id < self.active_gen.load(Ordering::Relaxed) {
+            return (
+                StatusCode::GONE,
+                [(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")],
+                "aborted",
+            )
+                .into_response();
+        }
 
         self.forward_request(
             method,
@@ -966,6 +1026,8 @@ impl MediaProxy {
             entry.headers,
             entry.resolved_ip,
             entry.backup_urls,
+            entry.backup_index,
+            entry.gen_id,
             entry.is_live,
             entry.is_247,
             false,
@@ -989,6 +1051,14 @@ impl MediaProxy {
             )
                 .into_response();
         };
+        if entry.gen_id < self.active_gen.load(Ordering::Relaxed) {
+            return (
+                StatusCode::GONE,
+                [(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")],
+                "aborted",
+            )
+                .into_response();
+        }
 
         let decoded = match URL_SAFE_NO_PAD.decode(b64.trim_end_matches('=')) {
             Ok(bytes) => String::from_utf8(bytes).unwrap_or_default(),
@@ -1029,6 +1099,8 @@ impl MediaProxy {
             entry.headers,
             pinned_ip,
             entry.backup_urls,
+            entry.backup_index,
+            entry.gen_id,
             entry.is_live,
             entry.is_247,
             true,

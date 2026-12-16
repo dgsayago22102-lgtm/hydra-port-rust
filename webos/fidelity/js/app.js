@@ -374,7 +374,7 @@
     a = a || {};
     var i = new XMLHttpRequest(),
       n = !1,
-      r = parseInt(p.timeoutMs, 10) || 1e4;
+      r = parseInt((a && a.timeoutMs) || p.timeoutMs, 10) || 1e4;
     function o(e, a) {
       n || ((n = !0), t(e, a));
     }
@@ -811,7 +811,7 @@
         function (e, t) {
           l(e, t);
         },
-        null
+        { timeoutMs: o }
       ),
         !0)
       : (l("El servicio XuperTV no está disponible", null), !1);
@@ -1188,9 +1188,9 @@
         group: "Sistema",
       },
       {
-        id: "about",
-        label: "Sobre nosotros",
-        desc: "Información de la aplicación",
+        id: "updates",
+        label: "Actualizaciones",
+        desc: "Comprobar e instalar nuevas versiones",
         group: "Sistema",
       },
     ],
@@ -1213,8 +1213,8 @@
         '<svg viewBox="0 0 32 32"><path d="M3 13a19 19 0 0 1 26 0"/><path d="M8 18a12 12 0 0 1 16 0"/><path d="M13 23a6 6 0 0 1 6 0"/><circle cx="16" cy="27.5" r="1.2"/></svg>',
       feedback:
         '<svg viewBox="0 0 32 32"><path d="M6 4h15l5 5v19H6z"/><path d="M20 4v6h6M10 16h12M10 21h8"/></svg>',
-      about:
-        '<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="12"/><path d="M16 14v8M16 10h.1"/></svg>',
+      updates:
+        '<svg viewBox="0 0 32 32"><path d="M26 16a10 10 0 1 1-2.9-7.1"/><path d="M26 5v6h-6"/><path d="M16 11v7M13 15l3 3 3-3"/></svg>',
     },
     X = {
       screen: "welcome",
@@ -2023,8 +2023,8 @@
       b.length && rt(b[0]);
     }
   }
-  function lt(e) {
-    if ("home" !== e) {
+  function lt(e, skipPlayerStop, keepPreview) {
+    if ("home" !== e && !keepPreview) {
       jt();
     }
     if ("player" !== e && (X.channelsOpen || (Se && Se.classList.contains("is-active")))) {
@@ -2048,7 +2048,7 @@
       (ji && tr(), zi && On());
       var r = t("screen-player");
       (r && (r.classList.remove("is-mini"), r.classList.remove("is-active")),
-        zr(),
+        skipPlayerStop || zr(),
         Yi++,
         (pn = []),
         Bi && (Bi.innerHTML = ""));
@@ -2118,14 +2118,19 @@
                                     o && rt(o);
                                   }
                               } else {
-                                zr();
+                                var didTransferLive =
+                                  "live" === X.playerMode &&
+                                  !(e && "search" === e.screen) &&
+                                  0 === X.tab &&
+                                  transferPlayerToPreview(F[X.channel]);
+                                didTransferLive || zr();
                                 var s = t("screen-player");
                                 (s &&
                                   (s.classList.remove("is-mini"),
                                     s.classList.remove("is-active")),
                                   e && "search" === e.screen
                                     ? (lt("search"), rt(e.focus))
-                                    : (lt("home"),
+                                    : (lt("home", didTransferLive),
                                       bt(X.tab, !1),
                                       e && e.focus && at(e.focus)
                                         ? rt(e.focus)
@@ -2930,6 +2935,12 @@
         ie.appendChild(e("div", "live-logo")),
         (qt = e("div", "live-preview-status")),
         ie.appendChild(qt),
+        ie.addEventListener &&
+          ie.addEventListener("dblclick", function (ev) {
+            if (ev && n && n(ev.target, ".live-info")) return;
+            Yr("live");
+            ro();
+          }),
         t.appendChild(ie));
       var a = e("div", "live-info");
       (((ae = e("div", "live-channel")).style.right = "112.5px"),
@@ -3256,15 +3267,19 @@
           i.classList.add("is-expanded"),
           (Ue = []));
         var railBrand = e("div", "tabs-brand"),
+          railLogoCol = e("div", "tabs-logo-col"),
           railMark = e("div", "tabs-mark"),
           markImg = e("img", "tabs-mark-img"),
+          railVer = e("div", "tabs-logo-ver", "v" + APP_VERSION),
           railText = e("div", "tabs-brand-text");
         markImg.src = "images/hydra-port-windows.png";
         markImg.alt = "Hydra Port Windows";
         railMark.appendChild(markImg);
+        railLogoCol.appendChild(railMark);
+        railLogoCol.appendChild(railVer);
         (railText.appendChild(e("div", "tabs-word", "HYDRA PORT")),
           railText.appendChild(e("div", "tabs-tag", "WINDOWS")),
-          railBrand.appendChild(railMark),
+          railBrand.appendChild(railLogoCol),
           railBrand.appendChild(railText),
           i.appendChild(railBrand));
         for (var n = 0; n < z.length; n++) {
@@ -3436,10 +3451,11 @@
         te.appendChild(d);
         yt();
         if (homeClockTimer) clearInterval(homeClockTimer);
-        homeClockTimer = setInterval(yt, 3e4);
+        if (!document.hidden) homeClockTimer = setInterval(yt, 3e4);
       })());
   }
   function yt() {
+    if (document.hidden) return;
     var e = t("notify-time");
     if (e) {
       var a = new Date(),
@@ -3499,10 +3515,15 @@
       wt(160);
     }
   }
-  var Ct = null;
+  var Ct = null,
+    wtRaf = 0;
   function wt(delay) {
     var wait = typeof delay === "number" ? delay : 80;
     Ct && clearTimeout(Ct);
+    if (wtRaf && window.cancelAnimationFrame) {
+      window.cancelAnimationFrame(wtRaf);
+      wtRaf = 0;
+    }
     Ct = setTimeout(function () {
       Ct = null;
       (function () {
@@ -3510,7 +3531,7 @@
            arriba en Modo Fluido, este recorrido cargaba/descargaba todas
            las imágenes de pantallas ocultas y podía saturar la memoria de
            TVs lentas (pantalla negra + cierre de la app). */
-        if ("player" === X.screen) return;
+        if ("player" === X.screen || document.hidden) return;
         var root = null;
         if ("home" === X.screen) {
           root = document.querySelector(".home-page.is-current");
@@ -3527,45 +3548,51 @@
 
         var tWin = window.innerWidth || 1920;
         var aWin = window.innerHeight || 1080;
-        var loadImg = function (img) {
-          if (img && !img.hasAttribute("src")) {
-            img.style.display = "";
-            img.src = img.getAttribute("data-poster-src");
+        var loadQueue = [];
+        var evictQueue = [];
+
+        var commitWrites = function () {
+          wtRaf = 0;
+          for (var w = 0; w < loadQueue.length; w++) {
+            var li = loadQueue[w];
+            if (li && !li.hasAttribute("src")) {
+              li.style.display = "";
+              li.src = li.getAttribute("data-poster-src");
+            }
           }
-        };
-        var evictImg = function (img) {
-          if (img && img.hasAttribute("src")) {
-            img.removeAttribute("src");
+          for (var u = 0; u < evictQueue.length; u++) {
+            var ei = evictQueue[u];
+            if (ei && ei.hasAttribute("src")) {
+              ei.removeAttribute("src");
+            }
           }
         };
 
-        // 1. Optimización para rieles (.catalog-rail): culling por fila completa bidireccional
+        // 1. Fase de lecturas agrupadas para rieles (.catalog-rail)
         var rails = root.querySelectorAll(".catalog-rail");
         if (rails && rails.length) {
           var pageScroll = root.scrollTop || 0;
           var bentos = root.querySelectorAll(".bento img[data-poster-src]");
           if (pageScroll < 900) {
             for (var bIdx = 0; bIdx < bentos.length; bIdx++) {
-              loadImg(bentos[bIdx]);
+              loadQueue.push(bentos[bIdx]);
             }
           } else {
             for (var bIdx2 = 0; bIdx2 < bentos.length; bIdx2++) {
-              evictImg(bentos[bIdx2]);
+              evictQueue.push(bentos[bIdx2]);
             }
           }
 
           for (var rIdx = 0; rIdx < rails.length; rIdx++) {
             var rail = rails[rIdx];
             var rRect = rail.getBoundingClientRect();
-            // Desalojo activo de memoria si el riel está muy lejos fuera de la vista
             if (rRect.bottom < -500 || rRect.top > aWin + 800) {
               var farImgs = rail.querySelectorAll("img[src]");
               for (var fIdx = 0; fIdx < farImgs.length; fIdx++) {
-                evictImg(farImgs[fIdx]);
+                evictQueue.push(farImgs[fIdx]);
               }
               continue;
             }
-            // Fuera de la ventana visible: saltar sin cargar
             if (rRect.bottom < -80 || rRect.top > aWin + 160) {
               continue;
             }
@@ -3575,41 +3602,47 @@
               var pImg = pImgs[pIdx];
               var card = pImg.parentElement;
               var pLeft = (card && card.offsetLeft) || 0;
-              // Comprobación horizontal con prefetch de dos pantallas
               if (shouldPrefetchRailImage(pLeft, rScroll, tWin)) {
-                loadImg(pImg);
+                loadQueue.push(pImg);
               } else if (shouldEvictRailImage(pLeft, rScroll, tWin)) {
-                evictImg(pImg);
+                evictQueue.push(pImg);
               }
             }
           }
-          return;
+        } else {
+          // 2. Fallback universal (Búsqueda, Detalle, Secciones en cuadrícula):
+          var e = root.querySelectorAll("img[data-poster-src]");
+          for (var i = 0; i < e.length; i++) {
+            var r = e[i];
+            var o = n(r, ".poster, .bento");
+            var isBento = o && o.classList.contains("bento");
+            var s =
+              o && o.getBoundingClientRect
+                ? o.getBoundingClientRect()
+                : null;
+            if (
+              isBento ||
+              (s &&
+                s.bottom > -80 &&
+                s.top < aWin + 180 &&
+                s.right > -80 &&
+                s.left < tWin + 180)
+            ) {
+              loadQueue.push(r);
+            } else if (
+              s &&
+              (s.bottom < -400 || s.top > aWin + 600 || s.right < -400 || s.left > tWin + 600)
+            ) {
+              evictQueue.push(r);
+            }
+          }
         }
 
-        // 2. Fallback universal (Búsqueda, Detalle, Secciones en cuadrícula):
-        var e = root.querySelectorAll("img[data-poster-src]");
-        for (var i = 0; i < e.length; i++) {
-          var r = e[i];
-          var o = n(r, ".poster, .bento");
-          var isBento = o && o.classList.contains("bento");
-          var s =
-            o && o.getBoundingClientRect
-              ? o.getBoundingClientRect()
-              : null;
-          if (
-            isBento ||
-            (s &&
-              s.bottom > -80 &&
-              s.top < aWin + 180 &&
-              s.right > -80 &&
-              s.left < tWin + 180)
-          ) {
-            loadImg(r);
-          } else if (
-            s &&
-            (s.bottom < -400 || s.top > aWin + 600 || s.right < -400 || s.left > tWin + 600)
-          ) {
-            evictImg(r);
+        if (loadQueue.length || evictQueue.length) {
+          if (window.requestAnimationFrame) {
+            wtRaf = window.requestAnimationFrame(commitWrites);
+          } else {
+            commitWrites();
           }
         }
       })();
@@ -3682,6 +3715,7 @@
     i(l, a, n, r, o);
     if (t && t.poster) {
       var d = e("img", "p-img");
+      d.decoding = "async";
       (d.setAttribute("data-poster-src", t.poster),
         (d.onerror = function () {
           if (
@@ -4146,12 +4180,340 @@
     Yt("Mostrando todos los canales");
     returnFocus && rt(returnFocus);
   }
-  function destroyBrowserHls(v) {
-    if (v && v._xuperHls) {
+  var failedLiveChannels = {},
+    previewStallTimer = null,
+    previewStallLastTime = -1;
+  function clearPreviewStallWatch() {
+    previewStallTimer && (clearTimeout(previewStallTimer), (previewStallTimer = null));
+  }
+  function liveFailKey(ch) {
+    if (!ch) return "";
+    return String(ch.channelCode || ch.streamUrl || "");
+  }
+  function markLiveChannelFailed(ch, abortStreams) {
+    var key = liveFailKey(ch);
+    if (key) failedLiveChannels[key] = Date.now();
+    var code = (ch && ch.channelCode) || "";
+    if (abortStreams) {
       try {
-        v._xuperHls.destroy();
+        P("abortMedia", { channelCode: code, invalidate: 1 }, function () { });
       } catch (e) { }
-      v._xuperHls = null;
+    } else if (code) {
+      try {
+        P("invalidateLive", { channelCode: code }, function () { });
+      } catch (e) { }
+    }
+  }
+  function clearLiveChannelFailed(ch) {
+    var key = liveFailKey(ch);
+    if (key && failedLiveChannels[key]) delete failedLiveChannels[key];
+  }
+  function clearVideoEventHandlers(v) {
+    if (!v) return;
+    v.onerror = null;
+    v.onwaiting = null;
+    v.onstalled = null;
+    v.onloadeddata = null;
+    v.oncanplay = null;
+    v.onseeked = null;
+    v.onloadedmetadata = null;
+    v.ondurationchange = null;
+    v.onplaying = null;
+    v.onended = null;
+    v.ontimeupdate = null;
+    v.onpause = null;
+    v.onplay = null;
+  }
+  function swapVideoNodesPreservingPlayback(fromVideo, toVideo, destContainer, srcContainer) {
+    if (!fromVideo || !toVideo || !destContainer || !srcContainer || fromVideo === toVideo) return !1;
+    var destNext = toVideo.nextSibling;
+    var srcNext = fromVideo.nextSibling;
+    if (destNext === fromVideo) destNext = null;
+    if (srcNext === toVideo) srcNext = null;
+    if (typeof destContainer.moveBefore === "function" && typeof srcContainer.moveBefore === "function") {
+      try {
+        srcContainer.moveBefore(toVideo, srcNext);
+        destContainer.moveBefore(fromVideo, destNext);
+        return !0;
+      } catch (errMove) { }
+    }
+    var wasPaused = !!fromVideo.paused;
+    try {
+      srcContainer.insertBefore(toVideo, srcNext);
+      destContainer.insertBefore(fromVideo, destNext);
+      if (!wasPaused && fromVideo.paused) {
+        var pr = fromVideo.play();
+        pr && pr.catch && pr.catch(function () { });
+      }
+      return !0;
+    } catch (errSwap) {
+      return !1;
+    }
+  }
+  function bindPreviewLiveHandlers(v, tokenSeq, ch, retryOnFail) {
+    if (!v) return;
+    var onStart = function () {
+      if (tokenSeq === Nt && "home" === X.screen && 0 === X.tab && v === Ot) {
+        if (ie) {
+          ie.classList.remove("is-preview-loading");
+          ie.classList.add("is-preview-playing");
+        }
+        if (qt) qt.textContent = "";
+        if ((v.videoWidth || 0) > 0 && (v.currentTime || 0) > 0) {
+          clearLiveChannelFailed(ch);
+        }
+      }
+    };
+    v.onloadeddata = onStart;
+    v.oncanplay = onStart;
+    v.onplaying = function () {
+      onStart();
+      watchPreviewStall(ch, tokenSeq);
+    };
+    v.ontimeupdate = function () {
+      if (v.currentTime > 0) onStart();
+    };
+    v.onerror = function () {
+      if (tokenSeq === Nt && v === Ot) {
+        clearPreviewStallWatch();
+        if (ie) ie.classList.remove("is-preview-loading", "is-preview-playing");
+        if (qt) qt.textContent = "";
+        markLiveChannelFailed(ch, !1);
+        if (retryOnFail && "home" === X.screen && 0 === X.tab) {
+          Vt = "";
+          setTimeout(function () {
+            if (tokenSeq === Nt && "home" === X.screen && 0 === X.tab && F[X.channel] === ch) {
+              Wt(ch, !0);
+            }
+          }, 800);
+        }
+      }
+    };
+    v._xuperOnAutoplayBlocked = function () {
+      if (v !== Ot) return;
+      try {
+        v.muted = !0;
+        var mp = v.play();
+        mp && mp.catch && mp.catch(function () { });
+      } catch (e) { }
+    };
+    v._xuperOnFatal = function () {
+      v === Ot && v.onerror && v.onerror();
+    };
+  }
+  function watchPreviewStall(ch, tokenSeq) {
+    clearPreviewStallWatch();
+    if (!Ot || "home" !== X.screen || 0 !== X.tab || tokenSeq !== Nt) return;
+    previewStallLastTime = Number(Ot.currentTime) || 0;
+    previewStallTimer = setTimeout(function () {
+      previewStallTimer = null;
+      if (!Ot || "home" !== X.screen || 0 !== X.tab || tokenSeq !== Nt) return;
+      var cur = Number(Ot.currentTime) || 0;
+      var frozen = (!Ot.paused && cur <= previewStallLastTime + 0.25) || (!Ot.paused && cur >= 3 && Ot.videoWidth === 0);
+      var stuckLoading = ie && ie.classList.contains("is-preview-loading") && Ot.readyState < 2;
+      if (frozen || stuckLoading) {
+        markLiveChannelFailed(ch, !1);
+        if (!Ot._xuperPreviewRetried) {
+          Ot._xuperPreviewRetried = !0;
+          Vt = "";
+          Wt(ch, !0);
+          return;
+        }
+      } else if (cur > previewStallLastTime + 0.25 && Ot.videoWidth > 0) {
+        clearLiveChannelFailed(ch);
+      }
+      watchPreviewStall(ch, tokenSeq);
+    }, 12e3);
+  }
+  function canTransferLivePreviewToPlayer(ch) {
+    if (!Ot || !xe || !ie || !Ce || !ch) return !1;
+    var chKey = liveFailKey(ch);
+    if (!chKey) return !1;
+    var matchedKey = Vt === chKey || Ot._xuperChannelKey === chKey;
+    if (!matchedKey) return !1;
+    if (Ot.error) return !1;
+    var hasSource = !!(Ot._xuperHls || Ot._xuperActiveUrl || Ot.currentSrc || Ot.src);
+    if (!hasSource) return !1;
+    var isActivelyPlaying =
+      Ot.readyState >= 2 ||
+      (Ot.currentTime || 0) > 0 ||
+      !Ot.paused ||
+      (ie && ie.classList.contains("is-preview-playing"));
+    if (failedLiveChannels[chKey]) {
+      if (!isActivelyPlaying) return !1;
+      delete failedLiveChannels[chKey];
+    }
+    return !0;
+  }
+  function transferLivePreviewToPlayer(ch) {
+    if (!canTransferLivePreviewToPlayer(ch)) return !1;
+    clearPreviewStallWatch();
+    Rt && (clearTimeout(Rt), (Rt = null));
+    var liveVid = Ot,
+      spareVid = xe,
+      activeUrl = liveVid._xuperActiveUrl || liveVid.currentSrc || liveVid.src || "";
+    Nt++;
+    Vt = "";
+    liveVid._xuperChannelKey = "";
+    spareVid._xuperChannelKey = "";
+    ie.classList.remove("is-preview-playing", "is-preview-loading");
+    qt && (qt.textContent = "");
+    destroyBrowserHls(spareVid);
+    clearVideoEventHandlers(spareVid);
+    try { spareVid.pause(); } catch (e) { }
+    spareVid.removeAttribute("src");
+    try { spareVid.src = ""; spareVid.load(); } catch (e) { }
+    for (; spareVid.firstChild;) spareVid.removeChild(spareVid.firstChild);
+    clearVideoEventHandlers(liveVid);
+    if (!swapVideoNodesPreservingPlayback(liveVid, spareVid, Ce, ie)) return !1;
+    spareVid.id = "";
+    spareVid.className = "live-preview-video";
+    spareVid.preload = "auto";
+    spareVid.muted = !1;
+    spareVid.volume = 1;
+    spareVid.autoplay = !0;
+    spareVid.removeAttribute("muted");
+    spareVid.setAttribute("playsinline", "");
+    spareVid.setAttribute("webkit-playsinline", "");
+    liveVid.id = "player-video";
+    liveVid.className = "player-video is-active";
+    liveVid.muted = !1;
+    liveVid.volume = 1;
+    liveVid.removeAttribute("muted");
+    liveUserPaused = !1;
+    Ot = spareVid;
+    xe = liveVid;
+    Zn(tn);
+    function ensureLiveResumed() {
+      if (!liveUserPaused && "player" === X.screen && "live" === X.playerMode && xe === liveVid && liveVid.paused) {
+        try {
+          var resumePr = liveVid.play();
+          resumePr &&
+            resumePr.catch &&
+            resumePr.catch(function () {
+              if (!window.PalmSystem && !liveVid.muted) {
+                try {
+                  liveVid.muted = !0;
+                  var mutedPr = liveVid.play();
+                  mutedPr && mutedPr.catch && mutedPr.catch(function () { });
+                } catch (eMute) { }
+              }
+            });
+        } catch (ePlay) { }
+      }
+    }
+    ensureLiveResumed();
+    setTimeout(ensureLiveResumed, 0);
+    setTimeout(ensureLiveResumed, 60);
+    wr = !1;
+    br = "";
+    Cr = 0;
+    gr = activeUrl;
+    var pm = /^(http:\/\/127\.0\.0\.1:\d+)/.exec(activeUrl);
+    mr = pm ? pm[1] : "";
+    X.streamError = "";
+    Dr();
+    jr("");
+    Gn();
+    Te && (Te.style.display = "none");
+    resetLiveLatencyGuard();
+    liveStallChannel = X.channel;
+    liveStallRetries = 0;
+    liveDecodeRetries = 0;
+    liveDecodeCooldown = 0;
+    liveStallLastTime = Number(xe.currentTime) || 0;
+    liveStallStableSince = 0;
+    attachPlayerVideoEvents(xe, activeUrl, {
+      isHls: !0,
+      nativeHls: !liveVid._xuperHls,
+    });
+    watchLiveStall(10e3);
+    rememberLiveChannel();
+    ao();
+    return !0;
+  }
+  function transferPlayerToPreview(ch) {
+    if (!Ve || !ie || !Ce || !xe || !Ot || !ch) return !1;
+    if ("live" !== X.playerMode || X.streamError || xe.error) return !1;
+    if (!(xe._xuperHls || xe._xuperActiveUrl || xe.currentSrc || xe.src)) return !1;
+    var chKey = liveFailKey(ch);
+    if (!chKey) return !1;
+    var playerActive = xe.readyState >= 2 || (xe.currentTime || 0) > 0 || !xe.paused;
+    if (failedLiveChannels[chKey]) {
+      if (!playerActive) return !1;
+      delete failedLiveChannels[chKey];
+    }
+    clearLiveStallWatch();
+    Lr();
+    Dr();
+    jr("");
+    si("none");
+    ri();
+    Er && (clearTimeout(Er), (Er = null), (Ir = 0));
+    Nr();
+    var liveVid = xe,
+      spareVid = Ot,
+      activeUrl = liveVid._xuperActiveUrl || liveVid.currentSrc || liveVid.src || "";
+    destroyBrowserHls(spareVid);
+    clearVideoEventHandlers(spareVid);
+    try { spareVid.pause(); } catch (e) { }
+    spareVid.removeAttribute("src");
+    try { spareVid.src = ""; spareVid.load(); } catch (e) { }
+    for (; spareVid.firstChild;) spareVid.removeChild(spareVid.firstChild);
+    clearVideoEventHandlers(liveVid);
+    if (!swapVideoNodesPreservingPlayback(liveVid, spareVid, ie, Ce)) return !1;
+    spareVid.id = "player-video";
+    spareVid.className = "player-video";
+    spareVid.removeAttribute("src");
+    spareVid._xuperChannelKey = "";
+    liveVid.id = "";
+    liveVid.className = "live-preview-video";
+    liveVid.preload = "auto";
+    liveVid.muted = !1;
+    liveVid.volume = 1;
+    liveVid.autoplay = !0;
+    liveVid.removeAttribute("muted");
+    liveVid.setAttribute("playsinline", "");
+    liveVid.setAttribute("webkit-playsinline", "");
+    xe = spareVid;
+    Ot = liveVid;
+    gr = "";
+    mr = "";
+    br = "";
+    Cr = 0;
+    wr = !1;
+    yr++;
+    Rt && (clearTimeout(Rt), (Rt = null));
+    Nt++;
+    Vt = chKey;
+    liveVid._xuperChannelKey = chKey;
+    liveVid._xuperActiveUrl = activeUrl;
+    bindPreviewLiveHandlers(Ot, Nt, ch, !0);
+    if (Ot.readyState >= 2 || (Ot.currentTime || 0) > 0) {
+      ie.classList.remove("is-preview-loading");
+      ie.classList.add("is-preview-playing");
+      qt && (qt.textContent = "");
+    } else {
+      ie.classList.remove("is-preview-playing");
+      ie.classList.add("is-preview-loading");
+      qt && (qt.textContent = "Cargando " + (ch.name || "canal") + "…");
+    }
+    watchPreviewStall(ch, Nt);
+    return !0;
+  }
+  function destroyBrowserHls(v) {
+    if (v) {
+      v._xuperOnFatal = null;
+      v._xuperOnAutoplayBlocked = null;
+      v._xuperActiveUrl = "";
+      v._xuperIsLive = !1;
+      if (v._xuperHls) {
+        var inst = v._xuperHls;
+        v._xuperHls = null;
+        try { inst.stopLoad && inst.stopLoad(); } catch (e) { }
+        try { inst.detachMedia && inst.detachMedia(); } catch (e) { }
+        try { inst.destroy && inst.destroy(); } catch (e) { }
+      }
     }
   }
   function canPlayNativeHls(v) {
@@ -4167,6 +4529,10 @@
     opts = opts || {};
     destroyBrowserHls(v);
     var isLive = !!opts.isLive;
+    v._xuperOnAutoplayBlocked = opts.onAutoplayBlocked || null;
+    v._xuperOnFatal = opts.onFatal || null;
+    v._xuperActiveUrl = url;
+    v._xuperIsLive = isLive;
     var hls = new window.Hls({
       enableWorker: !0,
       lowLatencyMode: !1,
@@ -4184,10 +4550,10 @@
         pr &&
           pr.catch &&
           pr.catch(function () {
-            opts.onAutoplayBlocked && opts.onAutoplayBlocked();
+            v._xuperOnAutoplayBlocked && v._xuperOnAutoplayBlocked();
           });
       } catch (e) {
-        opts.onAutoplayBlocked && opts.onAutoplayBlocked();
+        v._xuperOnAutoplayBlocked && v._xuperOnAutoplayBlocked();
       }
     });
     hls.on(window.Hls.Events.ERROR, function (_ev, data) {
@@ -4206,8 +4572,9 @@
         } catch (e) { }
         return;
       }
+      var fatalCb = v._xuperOnFatal;
       destroyBrowserHls(v);
-      opts.onFatal && opts.onFatal(data);
+      fatalCb && fatalCb(data);
     });
     hls.attachMedia(v);
     hls.on(window.Hls.Events.MEDIA_ATTACHED, function () {
@@ -4232,11 +4599,15 @@
     if (
       (Nt++,
         (Vt = ""),
+        clearPreviewStallWatch(),
         Rt && (clearTimeout(Rt), (Rt = null)),
         ie && ie.classList.remove("is-preview-playing", "is-preview-loading"),
         qt && (qt.textContent = ""),
         Ot)
     ) {
+      Ot._xuperPreviewRetried = !1;
+      Ot._xuperChannelKey = "";
+      clearVideoEventHandlers(Ot);
       destroyBrowserHls(Ot);
       try {
         Ot.pause();
@@ -4247,74 +4618,60 @@
       } catch (e) { }
     }
   }
-  function Wt(e) {
+  function Wt(e, force) {
     (Rt && clearTimeout(Rt),
       (Rt = setTimeout(function () {
         ((Rt = null),
-          (function (e) {
+          (function (ch) {
             if (
               Ot &&
-              e &&
-              (e.channelCode || e.streamUrl) &&
+              ch &&
+              (ch.channelCode || ch.streamUrl) &&
               "home" === X.screen &&
               0 === X.tab
             ) {
-              var t = e.channelCode || e.streamUrl;
+              var chKey = liveFailKey(ch);
+              var shouldForce = !!(force || failedLiveChannels[chKey]);
               if (
-                t !== Vt ||
+                shouldForce ||
+                chKey !== Vt ||
                 !ie ||
                 (!ie.classList.contains("is-preview-loading") &&
                   !ie.classList.contains("is-preview-playing"))
               ) {
-                (jt(), (Vt = t));
+                (jt(), (Vt = chKey));
                 var a = ++Nt;
                 (ie.classList.add("is-preview-loading"),
                   qt &&
-                  (qt.textContent = "Cargando " + (e.name || "canal") + "…"),
+                  (qt.textContent = "Cargando " + (ch.name || "canal") + "…"),
                   P(
                     "resolveLive",
-                    e.streamUrl
-                      ? { streamUrl: e.streamUrl }
-                      : { channelCode: e.channelCode },
-                    function (e, t) {
+                    ch.streamUrl
+                      ? { streamUrl: ch.streamUrl, channelCode: ch.channelCode || "", force: shouldForce ? 1 : 0, name: ch.name || "" }
+                      : { channelCode: ch.channelCode, force: shouldForce ? 1 : 0, name: ch.name || "" },
+                    function (errRes, t) {
                       if (a === Nt && "home" === X.screen && 0 === X.tab) {
-                        !e && t && D("live", t);
+                        !errRes && t && D("live", t);
                         var i =
-                          !e &&
+                          !errRes &&
                           t &&
                           !1 !== t.returnValue &&
                           (t.proxyPath || t.url);
-                        if (!i)
+                        if (!i) {
+                          markLiveChannelFailed(ch, !1);
                           return (
                             ie.classList.remove("is-preview-loading"),
                             void (qt && (qt.textContent = ""))
                           );
-                        var onStart = function () {
-                          if (a === Nt) {
-                            ie.classList.remove("is-preview-loading");
-                            ie.classList.add("is-preview-playing");
-                            if (qt) qt.textContent = "";
-                          }
-                        };
-                        Ot.onloadeddata = onStart;
-                        Ot.oncanplay = onStart;
-                        Ot.onplaying = onStart;
-                        Ot.ontimeupdate = function () {
-                          if (Ot.currentTime > 0) onStart();
-                        };
-                        Ot.onerror = function () {
-                          if (a === Nt) {
-                            ie.classList.remove(
-                              "is-preview-loading",
-                              "is-preview-playing"
-                            );
-                            if (qt) qt.textContent = "";
-                          }
-                        };
+                        }
+                        bindPreviewLiveHandlers(Ot, a, ch, !shouldForce);
+                        watchPreviewStall(ch, a);
                         try {
                           Ot.muted = !1;
                           Ot.volume = 1;
                           Ot.removeAttribute("muted");
+                          Ot._xuperChannelKey = chKey;
+                          Ot._xuperActiveUrl = i;
                           var isPreviewHls =
                             -1 !== i.indexOf(".m3u8") || !!(t && t.isHls);
                           if (
@@ -4325,16 +4682,8 @@
                           ) {
                             mountBrowserHls(Ot, i, {
                               isLive: !0,
-                              onAutoplayBlocked: function () {
-                                try {
-                                  Ot.muted = !0;
-                                  var mp = Ot.play();
-                                  mp && mp.catch && mp.catch(function () { });
-                                } catch (e) { }
-                              },
-                              onFatal: function () {
-                                Ot.onerror && Ot.onerror();
-                              },
+                              onAutoplayBlocked: Ot._xuperOnAutoplayBlocked,
+                              onFatal: Ot._xuperOnFatal,
                             });
                           } else {
                             Ot.setAttribute("type", "application/x-mpegurl");
@@ -4361,7 +4710,7 @@
               }
             }
           })(e || F[X.channel]));
-      }, 220)));
+      }, force ? 20 : 220)));
   }
   function Xt(e, t) {
     if (e) {
@@ -4479,19 +4828,18 @@
               if (!o) {
                 fails = 0;
                 var isFirstPage = 1 === n,
-                  isLastPage = !(s && s.hasMore && l.length);
+                  isLastPage = !(s && s.hasMore && l.length),
+                  restoredNow = !liveChannelRestored && restoreLiveChannel();
+                if (restoredNow) liveChannelRestored = !0;
                 ((Et = !0),
-                  !liveChannelRestored &&
-                  restoreLiveChannel() &&
-                  (liveChannelRestored = !0),
                   X.channel >= F.length && (X.channel = 0),
-                  (isFirstPage || isLastPage) &&
+                  (isFirstPage || isLastPage || restoredNow) &&
                   (Qt(liveFavoritesOnly),
                     "player" === X.screen && X.channelsOpen && hr()),
                   F[X.channel] && ae && (ae.textContent = F[X.channel].name),
                   "player" === X.screen && "live" === X.playerMode
-                    ? ((isFirstPage || isLastPage) && ao())
-                    : isFirstPage && Wt(F[X.channel]));
+                    ? ((isFirstPage || isLastPage || restoredNow) && ao())
+                    : (isFirstPage || restoredNow) && Wt(F[X.channel]));
               }
               if (
                 (r ||
@@ -4616,6 +4964,10 @@
             i === X.channel && n.classList.add("is-current"),
             (n._activate = (function (e) {
               return function () {
+                if (e === X.channel && "home" === X.screen && 0 === X.tab && canTransferLivePreviewToPlayer(F[e])) {
+                  Yr("live");
+                  return;
+                }
                 (Kt(e, !0), Yr("live"));
               };
             })(i)),
@@ -4794,6 +5146,56 @@
           }, 300));
       }, 3200)));
   }
+  var lastUpdateCheckResult = null,
+    updateStatusPollTimer = null,
+    updateStatusPollInFlight = !1;
+  function stopUpdateStatusPoll() {
+    if (updateStatusPollTimer) {
+      clearInterval(updateStatusPollTimer);
+      updateStatusPollTimer = null;
+    }
+    updateStatusPollInFlight = !1;
+  }
+  function startWindowsAppUpdate(opts) {
+    opts = opts || {};
+    if (zt) return;
+    zt = !0;
+    stopUpdateStatusPoll();
+    updateStatusPollTimer = setInterval(function () {
+      if (!zt || updateStatusPollInFlight) return;
+      updateStatusPollInFlight = !0;
+      P(
+        "updateStatus",
+        {},
+        function (err, res) {
+          updateStatusPollInFlight = !1;
+          if (!zt) return;
+          if (!err && res && res.status && opts.onProgress) {
+            opts.onProgress(res.status);
+          }
+        },
+        5e3
+      );
+    }, 350);
+    P(
+      "installUpdate",
+      {},
+      function (err, res) {
+        stopUpdateStatusPoll();
+        if (!err && res && !res.error && !1 !== res.returnValue) {
+          opts.onSuccess && opts.onSuccess(res);
+          return;
+        }
+        zt = !1;
+        var msg =
+          err ||
+          (res && (res.errorText || res.error)) ||
+          "No se pudo completar la instalación de la actualización";
+        opts.onError && opts.onError(String(msg));
+      },
+      3e5
+    );
+  }
   function Zt(i) {
     ((Ft = i || {}), (Ut = !0));
     var n = t("dialog-update");
@@ -4804,14 +5206,14 @@
       var o = t("du-version-subtitle");
       o &&
         (o.textContent =
-          "Versión " +
+          "Versión v" +
           (i.latestVersion || "") +
           (i.releaseDate ? " (" + i.releaseDate + ")" : ""));
       var s = t("du-changelog");
       s &&
         (s.textContent =
           i.changelog ||
-          "Mejoras de estabilidad, rendimiento y optimizaciones de catálogo.");
+          "Mejoras de estabilidad, rendimiento y correcciones en reproducción.");
       var l = t("du-status-container");
       l && (l.style.display = "none");
       var d = t("du-footer-actions");
@@ -4820,109 +5222,62 @@
         var c = e(
           "button",
           "du-btn du-btn-primary focusable",
-          "Actualizar ahora"
+          "Descargar e instalar"
         );
         ((c.id = "du-btn-update"),
           (c._activate = function () {
-            !(function () {
-              if (!Ft || !Ft.ipkUrl) return;
-              zt = !0;
-              var i = t("du-status-container");
-              i && (i.style.display = "block");
-              var n = t("du-progress-bar"),
-                r = t("du-status-text"),
-                o = t("du-status-subtext"),
-                s = t("du-footer-actions");
-              s && a(s);
-              n && (n.style.width = "4%");
-              r && (r.textContent = "Iniciando descarga...");
-              o &&
-                (o.textContent =
-                  "Por favor no apagues la TV ni salgas de la aplicación.");
-              var l = p.serviceId || "com.webosflux.xuptertv.fidelity.service";
-              if (I() && window.PalmServiceBridge)
-                try {
-                  return void window.webOS.service.request("luna://" + l, {
-                    method: "applyUpdate",
-                    parameters: {
-                      ipkUrl: Ft.ipkUrl,
-                      targetVersion: (Ft && (Ft.latestVersion || Ft.version)) || "",
-                      subscribe: !0
-                    },
-                    subscribe: !0,
-                    resubscribe: !1,
-                    onSuccess: function (e) {
-                      e &&
-                        (void 0 !== e.percent &&
-                          n &&
-                          (n.style.width =
-                            Math.min(100, Math.max(0, e.percent)) + "%"),
-                          e.message && r && (r.textContent = e.message),
-                          "success" === e.state &&
-                          (r &&
-                            (r.textContent =
-                              "¡Actualización completada! Reiniciando XuperTV..."),
-                            n && (n.style.width = "100%"),
-                            setTimeout(function () {
-                              try {
-                                window.location.reload();
-                              } catch (e) { }
-                            }, 4e3)));
-                    },
-                    onFailure: function (t) {
-                      zt = !1;
-                      var i =
-                        (t && t.errorText) || "Error durante la instalación",
-                        n = i;
-                      if (
-                        (/denied|permission|not permitted|method.*not|no existe/i.test(
-                          String(i)
-                        ) &&
-                          (n =
-                            "El instalador de la TV está desactualizado. Desenchufa la TV 30 segundos, vuelve a abrir XuperTV y busca la actualización de nuevo."),
-                          r && (r.textContent = "Error: " + n),
-                          o &&
-                          (o.textContent =
-                            "Comprueba tu red o intenta más tarde."),
-                          s)
-                      ) {
-                        a(s);
-                        var l = e(
-                          "button",
-                          "du-btn du-btn-secondary focusable",
-                          "Cerrar"
-                        );
-                        ((l._activate = function () {
-                          ea();
-                        }),
-                          s.appendChild(l),
-                          rt(l));
-                      }
-                    },
-                  });
-                } catch (e) {
-                  ((zt = !1),
-                    r && (r.textContent = "Error: " + (e && e.message)));
+            if (!Ft || !Ft.downloadUrl || Ft.ipkUrl) {
+              Yt("No se encontró el instalador de Windows en GitHub Releases.");
+              return;
+            }
+            var statusWrap = t("du-status-container");
+            statusWrap && (statusWrap.style.display = "block");
+            var bar = t("du-progress-bar"),
+              statusTxt = t("du-status-text"),
+              subTxt = t("du-status-subtext"),
+              footer = t("du-footer-actions");
+            footer && a(footer);
+            bar && (bar.style.width = "6%");
+            statusTxt && (statusTxt.textContent = "Conectando con GitHub Releases…");
+            subTxt &&
+              (subTxt.textContent =
+                "No cierres Hydra Port Windows mientras se descarga e instala la actualización.");
+            startWindowsAppUpdate({
+              onProgress: function (st) {
+                if (!st) return;
+                if (void 0 !== st.percent && bar) {
+                  bar.style.width = Math.min(100, Math.max(4, st.percent)) + "%";
                 }
-              else if (
-                (r &&
-                  (r.textContent =
-                    "Modo simulador: actualizacion solo disponible en webOS"),
-                  (zt = !1),
-                  s)
-              ) {
-                var d = e(
-                  "button",
-                  "du-btn du-btn-secondary focusable",
-                  "Cerrar"
-                );
-                ((d._activate = function () {
-                  ea();
-                }),
-                  s.appendChild(d),
-                  rt(d));
-              }
-            })();
+                if (st.message && statusTxt) {
+                  statusTxt.textContent = st.message;
+                }
+              },
+              onSuccess: function () {
+                bar && (bar.style.width = "100%");
+                statusTxt &&
+                  (statusTxt.textContent =
+                    "Instalador iniciado. Reiniciando Hydra Port Windows…");
+              },
+              onError: function (msg) {
+                statusTxt && (statusTxt.textContent = "Error: " + msg);
+                subTxt &&
+                  (subTxt.textContent =
+                    "Comprueba tu conexión a internet o inténtalo más tarde.");
+                if (footer) {
+                  a(footer);
+                  var closeBtn = e(
+                    "button",
+                    "du-btn du-btn-secondary focusable",
+                    "Cerrar"
+                  );
+                  closeBtn._activate = function () {
+                    ea();
+                  };
+                  footer.appendChild(closeBtn);
+                  rt(closeBtn);
+                }
+              },
+            });
           }));
         var u = e("button", "du-btn du-btn-secondary focusable", "Más tarde");
         ((u.id = "du-btn-later"),
@@ -4987,116 +5342,50 @@
       }
     }
   }
-  var ta = [];
-  function aa(e) {
-    for (
-      var t = String(e || "")
-        .replace(/^[^\d]*/, "")
-        .split("."),
-      a = [],
-      i = 0;
-      i < t.length;
-      i++
-    )
-      a.push(parseInt(t[i], 10) || 0);
-    return a;
-  }
-  function ia(e, t) {
-    for (
-      var a = aa(e), i = aa(t), n = Math.max(a.length, i.length), r = 0;
-      r < n;
-      r++
-    ) {
-      var o = a[r] || 0,
-        s = i[r] || 0;
-      if (o !== s) return o > s ? 1 : -1;
-    }
-    return 0;
-  }
-  function na(e, t) {
-    if (e >= ta.length)
-      return t("No se pudo consultar el servidor de actualizaciones");
-    var a = new XMLHttpRequest(),
-      i = !1,
-      n = setTimeout(function () {
-        if (!i) {
-          i = !0;
-          try {
-            a.abort();
-          } catch (e) { }
-          na(e + 1, t);
-        }
-      }, 12e3);
-    function r() {
-      i || ((i = !0), clearTimeout(n), na(e + 1, t));
-    }
-    try {
-      (a.open("GET", ta[e] + "?t=" + Date.now(), !0),
-        (a.onreadystatechange = function () {
-          if (4 === a.readyState)
-            if (a.status < 200 || a.status >= 300) r();
-            else {
-              var e;
-              try {
-                e = JSON.parse(a.responseText);
-              } catch (e) {
-                return void r();
-              }
-              e && e.version
-                ? i || ((i = !0), clearTimeout(n), t(null, e))
-                : r();
-            }
-        }),
-        (a.onerror = r),
-        (a.ontimeout = r),
-        a.send(null));
-    } catch (e) {
-      r();
-    }
-  }
-  function ra(e, t) {
-    na(0, function (a, i) {
-      if (a) return t(a);
-      var n = i.version || "0.0.0";
-      t(null, {
-        updateAvailable: ia(n, e) > 0,
-        currentVersion: e,
-        latestVersion: n,
-        ipkUrl: i.ipkUrl || "",
-        changelog: i.changelog || "",
-        releaseDate: i.releaseDate || "",
-        viaFallback: !0,
-      });
-    });
-  }
-  function oa(e, t) {
-    var a = APP_VERSION;
-    function i(i) {
-      (t && t(null, i),
-        i && i.updateAvailable
-          ? (e && Bt) || Zt(i)
-          : e || Yt("Tienes la versión más reciente (v" + a + ")"));
-    }
+  function oa(silent, cb, opts) {
+    var cur = APP_VERSION;
+    opts = opts || {};
     P(
       "checkUpdate",
-      { currentVersion: a },
-      function (n, r) {
-        if (!n) return i(r);
-        /denied|permission|not permitted|method|not exist|no existe|unknown|módulo|modulo|no carg|no disponible|no está disponible/i.test(
-          String(n || "")
-        )
-          ? ra(a, function (a, r) {
-            if (!a && r) return i(r);
-            (t && t(n, null),
-              e ||
-              Yt(
-                "El módulo de actualizaciones necesita reiniciarse: desenchufa la TV 30 segundos y vuelve a intentarlo."
-              ));
-          })
-          : (t && t(n, null),
-            e || Yt("No se pudo comprobar actualizaciones: " + n));
+      { currentVersion: cur, force: silent ? 0 : 1 },
+      function (err, res) {
+        if (!err && res && !res.error && !1 !== res.returnValue) {
+          var hasValidUpdate =
+            !res.noReleasesYet &&
+            !0 === res.updateAvailable &&
+            !!res.downloadUrl &&
+            !res.ipkUrl;
+          if (!hasValidUpdate) {
+            res.updateAvailable = !1;
+          }
+          lastUpdateCheckResult = res;
+          if (ze && ze.updates && ze.updates._refresh) {
+            try { ze.updates._refresh(res); } catch (e) { }
+          }
+          cb && cb(null, res);
+          if (hasValidUpdate) {
+            if (!(silent && Bt) && !opts.suppressDialog) {
+              Zt(res);
+            }
+          } else if (!silent && !opts.suppressToast) {
+            Yt(
+              res.noReleasesYet
+                ? "Aún no hay versiones publicadas (v" + cur + ")"
+                : "Tienes la versión más reciente (v" + cur + ")"
+            );
+          }
+          return;
+        }
+        var msg =
+          err ||
+          (res && (res.errorText || res.error)) ||
+          "Error al consultar GitHub Releases";
+        cb && cb(msg, null);
+        if (!silent && !opts.suppressToast) {
+          Yt("No se pudo comprobar actualizaciones: " + msg);
+        }
       },
-      15e3
+      20e3
     );
   }
   function sa(returnFocus) {
@@ -5474,6 +5763,7 @@
     var d = t ? t.landscape || t.poster : "";
     if (d) {
       var c = e("img", "bento-img");
+      c.decoding = "async";
       (c.setAttribute("data-poster-src", d),
         (c.onerror = function () {
           if (
@@ -5576,6 +5866,9 @@
             clearInterval(rotateTimer);
             return;
           }
+          if (document.hidden || "home" !== X.screen || !e.classList.contains("is-current")) {
+            return;
+          }
           currentDotIndex = (currentDotIndex + 1) % a.dots;
           // Actualizar dots visuales
           for (var d = 0; d < dotElements.length; d++) {
@@ -5589,6 +5882,7 @@
             var imgEl = firstCard.querySelector(".bento-img");
             var newSrc = nextItem.landscape || nextItem.poster || "";
             if (imgEl && newSrc) {
+              imgEl.decoding = "async";
               imgEl.src = newSrc;
               imgEl.style.display = "";
             }
@@ -5983,6 +6277,7 @@
       i(card, 264 * c, 0, 244, 360);
       if (itemData.poster) {
         var img = e("img", "p-img");
+        img.decoding = "async";
         img.setAttribute("data-poster-src", itemData.poster);
         img.onerror = function () {
           if (this.src && 0 === this.src.indexOf("https://") && !this._httpFallback) {
@@ -6071,7 +6366,7 @@
     telemetryHudEl = null;
   }
   function updateTelemetryHudData() {
-    if (!telemetryHudEl) return;
+    if (!telemetryHudEl || document.hidden || "player" !== X.screen) return;
     try {
       var title = (X.playerItem && (X.playerItem.title || X.playerItem.name)) ||
         (F && F[X.channel] && F[X.channel].name) ||
@@ -6390,6 +6685,7 @@
 
         if (it.poster) {
           var pImg = e("img", "p-img");
+          pImg.decoding = "async";
           pImg.setAttribute("data-poster-src", it.poster);
           pImg.onerror = function () {
             if (this.src && 0 === this.src.indexOf("https://") && !this._httpFallback) {
@@ -7063,6 +7359,7 @@
       var imgUrl = playerBackdropUrl || n.poster || "";
       if (imgUrl) {
         var posterImg = e("img", "detail-player-poster");
+        posterImg.decoding = "async";
         posterImg.src = imgUrl;
         posterImg.alt = n.title || "";
         se.appendChild(posterImg);
@@ -9062,35 +9359,166 @@
           })({ id: n[r].id, label: n[r].label, index: r });
         return (t.appendChild(i), t);
       })()),
-      (ze.about = (function () {
+      (ze.updates = (function () {
         var t = e("div", "settings-panel");
-        (t.appendChild(e("div", "sp-title plain", "Sobre nosotros")),
-          t.appendChild(i(e("div", "sp-hr soft"), 0, 165, 1498, 1)),
-          t.appendChild(
-            e(
-              "div",
-              "sp-about-body",
-              "Hydra Port Windows ofrece acceso rápido a películas, series, animes y canales en vivo reunidos en un solo lugar, optimizado como aplicación nativa para Windows."
-            )
-          ));
-        var a = e(
-          "div",
-          "sp-about-port",
-          "Hydra Port Windows"
+        t.appendChild(e("div", "sp-title plain", "Actualizaciones"));
+        t.appendChild(i(e("div", "sp-hr soft"), 0, 165, 1498, 1));
+        t.appendChild(
+          e(
+            "div",
+            "sp-about-body",
+            "Mantén Hydra Port Windows al día con las últimas mejoras de reproducción, rendimiento y correcciones publicadas en GitHub Releases."
+          )
         );
-        ((a.style.top = "380px"), t.appendChild(a));
-        var o = e("div", "sp-about-update-box");
-        (o.appendChild(
-          e("div", "sp-about-update-title", "Hydra Port Windows")
-        ),
-          o.appendChild(
-            e(
-              "div",
-              "sp-about-update-desc",
-              "Versión instalada: v" + APP_VERSION + "."
-            )
-          ));
-        return (t.appendChild(o), t);
+        var card = e("div", "sp-updates-card");
+        card.appendChild(
+          e("div", "sp-about-update-title", "Hydra Port Windows — v" + APP_VERSION)
+        );
+        card.appendChild(
+          e(
+            "div",
+            "sp-about-update-desc",
+            "Repositorio oficial: GitHub Releases (dgsayago22102-lgtm/hydra-port-rust)"
+          )
+        );
+        var statusEl = e(
+          "div",
+          "sp-updates-status",
+          "Pulsa \"Comprobar actualizaciones\" para verificar si existe una nueva versión."
+        );
+        card.appendChild(statusEl);
+        var changelogEl = e("div", "sp-updates-changelog");
+        changelogEl.style.display = "none";
+        card.appendChild(changelogEl);
+
+        var progWrap = e("div", "sp-update-progress-wrap");
+        progWrap.style.display = "none";
+        var progBg = e("div", "sp-update-progress-bar");
+        var progFill = e("div", "sp-update-progress-fill");
+        progBg.appendChild(progFill);
+        var progText = e("div", "sp-update-progress-text", "Iniciando…");
+        progWrap.appendChild(progBg);
+        progWrap.appendChild(progText);
+        card.appendChild(progWrap);
+
+        var actions = e("div", "sp-updates-actions");
+        var checkBtn = e(
+          "button",
+          "sp-update-btn focusable",
+          "Comprobar actualizaciones"
+        );
+        var installBtn = e(
+          "button",
+          "sp-update-btn is-primary focusable",
+          "Descargar e instalar"
+        );
+        installBtn.style.display = "none";
+
+        var applyCheckInfo = function (info) {
+          if (!info) return;
+          var hasValidUpdate =
+            !info.noReleasesYet &&
+            !0 === info.updateAvailable &&
+            !!info.downloadUrl &&
+            !info.ipkUrl;
+          if (!hasValidUpdate) {
+            info.updateAvailable = !1;
+          }
+          Ft = info;
+          if (hasValidUpdate) {
+            statusEl.className = "sp-updates-status is-available";
+            statusEl.textContent =
+              "¡Nueva versión disponible: v" +
+              (info.latestVersion || "") +
+              (info.releaseDate ? " (" + info.releaseDate + ")" : "") +
+              "!";
+            if (info.changelog) {
+              changelogEl.textContent = info.changelog;
+              changelogEl.style.display = "block";
+            } else {
+              changelogEl.style.display = "none";
+            }
+            installBtn.style.display = "inline-block";
+            installBtn.textContent =
+              "Descargar e instalar v" + (info.latestVersion || "");
+          } else {
+            statusEl.className = "sp-updates-status";
+            statusEl.textContent = info.noReleasesYet
+              ? "Aún no hay lanzamientos publicados en GitHub Releases. Versión actual: v" +
+                APP_VERSION +
+                "."
+              : "Hydra Port Windows está actualizado (v" + APP_VERSION + ").";
+            changelogEl.style.display = "none";
+            installBtn.style.display = "none";
+          }
+        };
+
+        checkBtn._activate = function () {
+          if (zt) return;
+          statusEl.className = "sp-updates-status";
+          statusEl.textContent = "Buscando actualizaciones en GitHub Releases…";
+          oa(
+            !1,
+            function (err, info) {
+              if (err) {
+                statusEl.className = "sp-updates-status is-error";
+                statusEl.textContent = "Error al comprobar actualizaciones: " + err;
+                changelogEl.style.display = "none";
+                installBtn.style.display = "none";
+                return;
+              }
+              applyCheckInfo(info);
+              if (info && info.updateAvailable && info.downloadUrl) {
+                rt(installBtn);
+              }
+            },
+            { suppressDialog: !0, suppressToast: !0 }
+          );
+        };
+
+        installBtn._activate = function () {
+          if (zt) return;
+          progWrap.style.display = "block";
+          progFill.style.width = "6%";
+          progText.textContent = "Conectando con GitHub Releases…";
+          checkBtn.style.display = "none";
+          installBtn.style.display = "none";
+          startWindowsAppUpdate({
+            onProgress: function (st) {
+              if (!st) return;
+              if (void 0 !== st.percent) {
+                progFill.style.width =
+                  Math.min(100, Math.max(4, st.percent)) + "%";
+              }
+              if (st.message) {
+                progText.textContent = st.message;
+              }
+            },
+            onSuccess: function () {
+              progFill.style.width = "100%";
+              progText.textContent =
+                "Instalador iniciado. Reiniciando Hydra Port Windows…";
+            },
+            onError: function (msg) {
+              statusEl.className = "sp-updates-status is-error";
+              statusEl.textContent = "Error durante la actualización: " + msg;
+              progWrap.style.display = "none";
+              checkBtn.style.display = "inline-block";
+              if (Ft && Ft.updateAvailable && Ft.downloadUrl) {
+                installBtn.style.display = "inline-block";
+              }
+              rt(checkBtn);
+            },
+          });
+        };
+
+        actions.appendChild(checkBtn);
+        actions.appendChild(installBtn);
+        card.appendChild(actions);
+        t.appendChild(card);
+        t._refresh = applyCheckInfo;
+        if (lastUpdateCheckResult) applyCheckInfo(lastUpdateCheckResult);
+        return t;
       })()),
       ze))
       ze.hasOwnProperty(p) && be.appendChild(ze[p]);
@@ -13011,6 +13439,446 @@
           }, 9e3)));
     }
   }
+  function attachPlayerVideoEvents(vEl, streamUrl, streamOpts) {
+    if (!vEl) return;
+    streamOpts = streamOpts || {};
+    var o = !!streamOpts.isHls,
+      a = !!streamOpts.nativeHls;
+    function v() {
+      (Dr(), jr(""), Gn());
+    }
+    function onPlayerStreamError(t) {
+      (Gn(), Nr(), logLive("err"));
+      if ("live" === X.playerMode) {
+        markLiveChannelFailed(F[X.channel], !1);
+      }
+      /* TV en vivo: un fallo del decodificador (err=3) o de red (err=2) no
+         debe dejar el canal parado. Se recarga la señal con un token nuevo,
+         sin seek y sin mostrar error fatal. */
+      if (
+        (2 === t || 3 === t) &&
+        "live" === X.playerMode &&
+        liveRecoverFromError(t)
+      )
+        return;
+      if (4 === t && "live" === X.playerMode && o && !a) {
+        var i = Zr;
+        return (
+          jr("Reintentando señal con compatibilidad webOS…"),
+          void setTimeout(function () {
+            "live" === X.playerMode && Zr === i && Gr(streamUrl, { nativeHls: !0 });
+          }, 0)
+        );
+      }
+      if (2 === t && "vod" === X.playerMode && X.playerItem) {
+        var netKey =
+          (Ln(X.playerItem) || Sn(X.playerItem) || "") +
+          "|" +
+          String((X.playerEpisode && X.playerEpisode.id) || "");
+        if (netKey !== vodNetRetryKey) {
+          vodNetRetryKey = netKey;
+          vodNetRetries = 0;
+        }
+        if (vodNetRetries < 1) {
+          vodNetRetries++;
+          console.warn("[xuper-vod] error 2 de red; reabriendo la misma fuente");
+          jr("Reconectando vídeo…");
+          setTimeout(function () {
+            "vod" === X.playerMode && X.playerItem && sr();
+          }, 0);
+          return;
+        }
+      }
+      if (
+        t &&
+        "vod" === X.playerMode &&
+        ("smooth" === X.streamMode || "relay" === X.streamMode) &&
+        X.playerItem
+      ) {
+        var sfItem = X.playerItem,
+          sfKey =
+            (Ln(sfItem) || Sn(sfItem) || "") +
+            "|" +
+            String((X.playerEpisode && X.playerEpisode.id) || "");
+        if (smoothFallbackKey !== sfKey)
+          return (
+            (smoothFallbackKey = sfKey),
+            (wn = Ln(sfItem) || Sn(sfItem) || wn),
+            (X.streamMode = "normal"),
+            xRememberTitleMode(sfItem, !1),
+            Lr(),
+            jr("Modo Fluido no pudo abrir el vídeo; volviendo a Modo Normal…"),
+            void setTimeout(function () {
+              "vod" === X.playerMode &&
+                X.playerItem === sfItem &&
+                "normal" === X.streamMode &&
+                sr();
+            }, 0)
+          );
+      }
+      if (
+        4 === t &&
+        "vod" === X.playerMode &&
+        "normal" === X.streamMode &&
+        Gi &&
+        Date.now() < Gi
+      )
+        return (
+          (Gi = 0),
+          (X.streamError =
+            "No fue posible cambiar el idioma en reproducción Normal"),
+          void jr(X.streamError)
+        );
+      if (
+        (2 === t || 3 === t || 4 === t || 6 === t) &&
+        "vod" === X.playerMode &&
+        "normal" === X.streamMode &&
+        X.playerItem &&
+        copyTryCount < 1 &&
+        xNextCopy()
+      )
+        return;
+      if (
+        (2 === t || 4 === t || 6 === t) &&
+        "vod" === X.playerMode &&
+        "normal" === X.streamMode &&
+        X.playerItem
+      ) {
+        var n = X.playerItem,
+          r = Ln(n) || Sn(n);
+        if (wn !== r)
+          return (
+            (wn = r),
+            (X.streamMode = "smooth"),
+            jr("Reintentando película en modo compatible…"),
+            void setTimeout(function () {
+              "vod" === X.playerMode &&
+                X.playerItem === n &&
+                "smooth" === X.streamMode &&
+                sr();
+            }, 0)
+          );
+      }
+      if (
+        (2 === t || 3 === t || 4 === t || 6 === t) &&
+        "vod" === X.playerMode &&
+        X.playerItem &&
+        xNextCopy()
+      )
+        return;
+      ((X.streamError =
+        "No se pudo abrir el stream (código " + (t || "error") + ")"),
+        vEl.classList.remove("is-active"),
+        Te && (Te.style.display = "block"),
+        jr(X.streamError));
+    }
+    vEl._xuperOnAutoplayBlocked = function () {
+      if (vEl !== xe) return;
+      vEl.error ||
+        ((X.streamError = "Pulsa OK o haz click para iniciar la reproducción"),
+          jr(X.streamError));
+    };
+    vEl._xuperOnFatal = function (data) {
+      if (vEl !== xe) return;
+      var code =
+        data && data.type === window.Hls.ErrorTypes.NETWORK_ERROR ? 2 : 3;
+      onPlayerStreamError(code);
+    };
+    ((vEl.onerror = function () {
+      onPlayerStreamError(vEl.error && vEl.error.code);
+    }),
+      (vEl.onloadeddata = function () {
+        (Gn(), v(), $r());
+      }),
+      (vEl.oncanplay = function () {
+        (Nr(), Gn(), v());
+      }),
+      (vEl.onseeked = function () {
+        vodSeekTarget = -1;
+        vodSeekTargetAt = 0;
+        Dr();
+        if (
+          _e &&
+          _e.classList.contains("is-active") &&
+          /^Buscando\b/i.test(_e.textContent || "")
+        ) {
+          jr("");
+        }
+        if ("vod" === X.playerMode && vEl) {
+          var cur = br ? Cr + (vEl.currentTime || 0) : vEl.currentTime || 0;
+          var tot = Hr();
+          oi(cur, tot);
+          sn(cur, tot, !0);
+        }
+      }),
+      (vEl.onloadedmetadata = function () {
+        if ((Gn(), v(), "vod" === X.playerMode && "normal" === X.streamMode)) {
+          var e = X.playerItem && X.playerItem.streamAudioInfo,
+            t = preferredAudioIndex(e);
+          rr(t) && (Xi = t);
+        }
+        if (
+          "vod" === X.playerMode &&
+          !br &&
+          Number(X.resumePosition) > 3
+        ) {
+          var resumeAt = Math.floor(Number(X.resumePosition) || 0);
+          X.resumePosition = 0;
+          try {
+            vEl.currentTime = resumeAt;
+            jr("Reanudando desde " + ai(resumeAt) + "…");
+          } catch (e) { }
+        }
+        if ("vod" === X.playerMode) {
+          var a = br ? Cr : vEl.currentTime || 0;
+          oi(a, Hr());
+        }
+      }),
+      (vEl.ondurationchange = function () {
+        if ("vod" === X.playerMode) {
+          var e = br ? Cr + (vEl.currentTime || 0) : vEl.currentTime || 0;
+          oi(e, Hr());
+        }
+      }),
+      (vEl.onplaying = function () {
+        vodUserPaused = !1;
+        try {
+          var ptP = window.__xuperTiming;
+          ptP &&
+            ptP.playT0 &&
+            !(ptP.firstFrameMs >= 0) &&
+            (ptP.firstFrameMs = Date.now() - ptP.playT0);
+        } catch (e) { }
+        (clearLiveStallWatch(),
+          "live" === X.playerMode && logLive("play"),
+          "live" === X.playerMode &&
+          (resetLiveLatencyGuard(),
+            (liveStallLastTime = Number(vEl.currentTime) || 0),
+            (vEl.videoWidth || 0) > 0 && clearLiveChannelFailed(F[X.channel])),
+          Lr(),
+          Gn(),
+          v(),
+          "live" === X.playerMode && watchLiveStall(10e3));
+      }),
+      (vEl.onended = function () {
+        "vod" === X.playerMode && Qn();
+      }),
+      (vEl.ontimeupdate = function () {
+        if (
+          ("live" === X.playerMode &&
+            (function () {
+              var liveTime = Number(vEl.currentTime) || 0;
+              if (liveTime > liveStallLastTime + 0.25) {
+                liveStallLastTime = liveTime;
+                if ((vEl.videoWidth || 0) > 0) clearLiveChannelFailed(F[X.channel]);
+                liveStallStableSince || (liveStallStableSince = Date.now());
+                if (
+                  Date.now() - liveStallStableSince >= 3e4 &&
+                  (liveStallRetries || liveDecodeRetries)
+                ) {
+                  liveStallRetries = 0;
+                  liveDecodeRetries = 0;
+                  liveDecodeCooldown = 0;
+                }
+              }
+            })(),
+            !X.streamError &&
+            (vEl.currentTime > 0 || vEl.readyState >= 2) &&
+            ("live" === X.playerMode
+              ? (liveStallTimer || watchLiveStall(10e3), v())
+              : (clearLiveStallWatch(), Gn(), v())),
+            "vod" === X.playerMode)
+        ) {
+          var seekBusy =
+            0 !== Ir ||
+            (vodSeekTarget >= 0 &&
+              (vEl.seeking || Date.now() - vodSeekTargetAt < 2500));
+          var e = seekBusy
+              ? Vr()
+              : br
+                ? Cr + (vEl.currentTime || 0)
+                : vEl.currentTime || 0,
+            n = Hr();
+          (seekBusy || oi(e, n), yn(e), seekBusy || sn(e, n));
+        }
+      }),
+      (vEl.onpause = function () {
+        vodPauseTime = Date.now();
+        ("vod" === X.playerMode) &&
+          sn(
+            br ? Cr + (vEl.currentTime || 0) : vEl.currentTime || 0,
+            Hr(),
+            !0
+          );
+        if ("vod" === X.playerMode && !vodUserPaused && "player" === X.screen && !X.streamError) {
+          Pr("Cargando buffer…");
+          try {
+            var pr = vEl.play();
+            if (pr && pr.catch) {
+              pr.catch(function () {
+                setTimeout(function () {
+                  if (vEl && vEl.paused && !vodUserPaused && "vod" === X.playerMode) {
+                    var p2 = vEl.play();
+                    p2 && p2.catch && p2.catch(function () { });
+                  }
+                }, 250);
+              });
+            }
+          } catch (e) { }
+          return;
+        }
+        (ri(),
+          si("pause"),
+          br && (wr = !0));
+      }),
+      (vEl.onplay = function () {
+        vodUserPaused = !1;
+        "vod" === X.playerMode &&
+          (si("none"),
+            ri(),
+            (ni = setInterval(function () {
+              if (
+                "player" === X.screen &&
+                "vod" === X.playerMode &&
+                xe &&
+                !xe.paused
+              ) {
+                var seekBusy =
+                  0 !== Ir ||
+                  (vodSeekTarget >= 0 &&
+                    (xe.seeking || Date.now() - vodSeekTargetAt < 2500));
+                var e = seekBusy
+                    ? Vr()
+                    : br
+                      ? Cr + (xe.currentTime || 0)
+                      : xe.currentTime || 0,
+                  n = Hr();
+                (seekBusy || oi(e, n), yn(e), seekBusy || sn(e, n));
+                if (
+                  "player" === X.screen &&
+                  "vod" === X.playerMode &&
+                  "normal" === X.streamMode &&
+                  xe &&
+                  !xe.paused &&
+                  (xe.currentTime || 0) >= 3.5 &&
+                  xe.videoWidth === 0 &&
+                  X.playerItem
+                ) {
+                  var noVideoKey = (Ln(X.playerItem) || Sn(X.playerItem)) + "|no_video";
+                  if (wn !== noVideoKey) {
+                    wn = noVideoKey;
+                    X.streamMode = "smooth";
+                    Lr();
+                    jr("Optimizando imagen con Modo Fluido…");
+                    setTimeout(function () {
+                      "vod" === X.playerMode &&
+                        "smooth" === X.streamMode &&
+                        sr();
+                    }, 0);
+                    return;
+                  }
+                }
+                if (
+                  "player" === X.screen &&
+                  "vod" === X.playerMode &&
+                  ("smooth" === X.streamMode || "relay" === X.streamMode) &&
+                  br &&
+                  xe &&
+                  !xe.paused &&
+                  (xe.currentTime || 0) >= 3.5 &&
+                  xe.videoWidth === 0 &&
+                  X.playerItem
+                ) {
+                  var smoothNoVideoKey = (Ln(X.playerItem) || Sn(X.playerItem)) + "|smooth_no_video";
+                  if (wn !== smoothNoVideoKey) {
+                    wn = smoothNoVideoKey;
+                    var curAt = Math.max(0, Math.floor(Cr + (xe.currentTime || 0)));
+                    jr("Sincronizando imagen…");
+                    Gr(br + "?start=" + curAt);
+                    return;
+                  }
+                }
+                if (
+                  "player" === X.screen &&
+                  "vod" === X.playerMode &&
+                  xe &&
+                  !xe.paused &&
+                  !X.streamError
+                ) {
+                  var stKey =
+                    (Ln(X.playerItem) || Sn(X.playerItem) || "") +
+                    "|" +
+                    String((X.playerEpisode && X.playerEpisode.id) || "");
+                  if (stKey !== vodStutterKey) {
+                    vodStutterKey = stKey;
+                    vodStutterDropped = -1;
+                    vodStutterAt = 0;
+                    vodStutterFixes = 0;
+                    vodStutterCooldown = 0;
+                    vodAacForced = !1;
+                  }
+                  var stDropped = xDroppedFrames(),
+                    stNow = Date.now();
+                  if (stDropped >= 0) {
+                    if (vodStutterDropped < 0 || stDropped < vodStutterDropped) {
+                      vodStutterDropped = stDropped;
+                      vodStutterAt = stNow;
+                    } else if (stNow - vodStutterAt >= 8e3) {
+                      var stDelta = stDropped - vodStutterDropped;
+                      vodStutterDropped = stDropped;
+                      vodStutterAt = stNow;
+                      if (
+                        stDelta >= 45 &&
+                        (xe.currentTime || 0) > 20 &&
+                        stNow > vodStutterCooldown &&
+                        vodStutterFixes < 2
+                      ) {
+                        vodStutterFixes++;
+                        vodStutterCooldown = stNow + 6e4;
+                        if (vodStutterFixes >= 2 && "smooth" === X.streamMode)
+                          vodAacForced = !0;
+                        console.warn(
+                          "[xuper-vod] tirones: " +
+                            stDelta +
+                            " cuadros descartados en 8 s; reabriendo en la posición actual" +
+                            (vodAacForced ? " (audio recodificado)" : "")
+                        );
+                        jr("Recuperando fluidez…");
+                        sr();
+                        return;
+                      }
+                    }
+                  }
+                }
+                if (
+                  "player" === X.screen &&
+                  "vod" === X.playerMode &&
+                  !X.episodeSwitchTimer &&
+                  xe &&
+                  !xe.paused
+                ) {
+                  var anKnown = isFinite(xe.duration) && xe.duration > 0,
+                    anDur = Hr();
+                  if (!anKnown && anDur > 60) {
+                    var anCur = br
+                      ? Cr + (xe.currentTime || 0)
+                      : xe.currentTime || 0;
+                    if (anCur >= anDur - 1.5) {
+                      Qn();
+                      return;
+                    }
+                  }
+                }
+              }
+            }, 500)));
+      }),
+      (vEl.onwaiting = function () {
+        Pr("Cargando vídeo…");
+      }),
+      (vEl.onstalled = function () {
+        Pr("Conectando…");
+      }));
+  }
   function Gr(e, t) {
     if (xe && e) {
       var a = !!(t = t || {}).nativeHls;
@@ -13027,9 +13895,6 @@
         var n = /[?&]start=(\d+)/.exec(e);
         ((Cr = n ? parseInt(n[1], 10) : 0),
           (function (e) {
-            /* El vigilante anti-pantalla-negra se rearma por título. Antes solo
-               disparaba una vez por sesión: el segundo intento en Modo Fluido
-               se quedaba en "Conectando" indefinidamente. */
             var wkey =
               String((X.playerItem && X.playerItem.id) || "") +
               "|" +
@@ -13048,8 +13913,6 @@
                     (xr = !0),
                     (X.streamMode = "normal"),
                     xRememberTitleMode(X.playerItem, !1),
-                    /* No rebotar Normal → Fluido para este título: ya se
-                       comprobó que el relay no arranca aquí. */
                     (wn =
                       Ln(X.playerItem) || Sn(X.playerItem) || wn),
                     jr("Modo Fluido no respondió, usando Modo Normal…"),
@@ -13073,469 +13936,7 @@
             : "video/mp2t",
         useBrowserHls =
           o && !canPlayNativeHls(xe) && window.Hls && window.Hls.isSupported();
-      function onPlayerStreamError(t) {
-        (Gn(), Nr(), logLive("err"));
-        /* TV en vivo: un fallo del decodificador (err=3) o de red (err=2) no
-           debe dejar el canal parado. Se recarga la señal con un token nuevo,
-           sin seek y sin mostrar error fatal. */
-        if (
-          (2 === t || 3 === t) &&
-          "live" === X.playerMode &&
-          liveRecoverFromError(t)
-        )
-          return;
-        if (4 === t && "live" === X.playerMode && o && !a) {
-          var i = Zr;
-          return (
-            jr("Reintentando señal con compatibilidad webOS…"),
-            void setTimeout(function () {
-              "live" === X.playerMode && Zr === i && Gr(e, { nativeHls: !0 });
-            }, 0)
-          );
-        }
-        /* Error 2 (MEDIA_ERR_NETWORK) en VOD: es transitorio. Antes de degradar
-           el motor a Modo Fluido, se reabre una vez la MISMA fuente con un
-           token nuevo (lo que el espectador hacía alternando modos a mano).
-           Sólo si eso también falla entra la cadena de copia/Fluido. */
-        if (2 === t && "vod" === X.playerMode && X.playerItem) {
-          var netKey =
-            (Ln(X.playerItem) || Sn(X.playerItem) || "") +
-            "|" +
-            String((X.playerEpisode && X.playerEpisode.id) || "");
-          if (netKey !== vodNetRetryKey) {
-            vodNetRetryKey = netKey;
-            vodNetRetries = 0;
-          }
-          if (vodNetRetries < 1) {
-            vodNetRetries++;
-            console.warn("[xuper-vod] error 2 de red; reabriendo la misma fuente");
-            jr("Reconectando vídeo…");
-            setTimeout(function () {
-              "vod" === X.playerMode && X.playerItem && sr();
-            }, 0);
-            return;
-          }
-        }
-        /* Modo Fluido es la red de seguridad: si el relay no entrega un vídeo
-           que la TV pueda decodificar (err 2/3/4/6 o cualquier código de error), se vuelve a Modo Normal una
-           sola vez por título en lugar de terminar en "no se pudo abrir el
-           stream (código 6)". Se fija wn para no rebotar Normal → Fluido. */
-        if (
-          t &&
-          "vod" === X.playerMode &&
-          ("smooth" === X.streamMode || "relay" === X.streamMode) &&
-          X.playerItem
-        ) {
-          var sfItem = X.playerItem,
-            sfKey =
-              (Ln(sfItem) || Sn(sfItem) || "") +
-              "|" +
-              String((X.playerEpisode && X.playerEpisode.id) || "");
-          if (smoothFallbackKey !== sfKey)
-            return (
-              (smoothFallbackKey = sfKey),
-              (wn = Ln(sfItem) || Sn(sfItem) || wn),
-              (X.streamMode = "normal"),
-              xRememberTitleMode(sfItem, !1),
-              Lr(),
-              jr("Modo Fluido no pudo abrir el vídeo; volviendo a Modo Normal…"),
-              void setTimeout(function () {
-                "vod" === X.playerMode &&
-                  X.playerItem === sfItem &&
-                  "normal" === X.streamMode &&
-                  sr();
-              }, 0)
-            );
-        }
-        if (
-          4 === t &&
-          "vod" === X.playerMode &&
-          "normal" === X.streamMode &&
-          Gi &&
-          Date.now() < Gi
-        )
-          return (
-            (Gi = 0),
-            (X.streamError =
-              "No fue posible cambiar el idioma en reproducción Normal"),
-            void jr(X.streamError)
-          );
-        /* Antes de saltar a Modo Fluido, prueba otra copia compatible en el
-           reproductor nativo. Así muchas películas se ven en Normal sin que
-           el espectador tenga que activar nada.
-           El código 2 (MEDIA_ERR_NETWORK) entra aquí igual que 3/4/6: es un
-           fallo de red transitorio y antes terminaba en "código 2" fatal. */
-        if (
-          (2 === t || 3 === t || 4 === t || 6 === t) &&
-          "vod" === X.playerMode &&
-          "normal" === X.streamMode &&
-          X.playerItem &&
-          copyTryCount < 1 &&
-          xNextCopy()
-        )
-          return;
-        if (
-          (2 === t || 4 === t || 6 === t) &&
-          "vod" === X.playerMode &&
-          "normal" === X.streamMode &&
-          X.playerItem
-        ) {
-          var n = X.playerItem,
-            r = Ln(n) || Sn(n);
-          if (wn !== r)
-            return (
-              (wn = r),
-              (X.streamMode = "smooth"),
-              jr("Reintentando película en modo compatible…"),
-              void setTimeout(function () {
-                "vod" === X.playerMode &&
-                  X.playerItem === n &&
-                  "smooth" === X.streamMode &&
-                  sr();
-              }, 0)
-            );
-        }
-        if (
-          (2 === t || 3 === t || 4 === t || 6 === t) &&
-          "vod" === X.playerMode &&
-          X.playerItem &&
-          xNextCopy()
-        )
-          return;
-        ((X.streamError =
-          "No se pudo abrir el stream (código " + (t || "error") + ")"),
-          xe.classList.remove("is-active"),
-          Te && (Te.style.display = "block"),
-          jr(X.streamError));
-      }
-      ((xe.onerror = function () {
-        onPlayerStreamError(xe.error && xe.error.code);
-      }),
-        (xe.onloadeddata = function () {
-          (Gn(), v(), $r());
-        }),
-        (xe.oncanplay = function () {
-          (Nr(), Gn(), v());
-        }),
-        (xe.onseeked = function () {
-          vodSeekTarget = -1;
-          vodSeekTargetAt = 0;
-          Dr();
-          if (
-            _e &&
-            _e.classList.contains("is-active") &&
-            /^Buscando\b/i.test(_e.textContent || "")
-          ) {
-            jr("");
-          }
-          if ("vod" === X.playerMode && xe) {
-            var cur = br ? Cr + (xe.currentTime || 0) : xe.currentTime || 0;
-            var tot = Hr();
-            oi(cur, tot);
-            sn(cur, tot, !0);
-          }
-        }),
-        (xe.onloadedmetadata = function () {
-          if ((Gn(), v(), "vod" === X.playerMode && "normal" === X.streamMode)) {
-            var e = X.playerItem && X.playerItem.streamAudioInfo,
-              t = preferredAudioIndex(e);
-            rr(t) && (Xi = t);
-          }
-          if (
-            "vod" === X.playerMode &&
-            !br &&
-            Number(X.resumePosition) > 3
-          ) {
-            var resumeAt = Math.floor(Number(X.resumePosition) || 0);
-            X.resumePosition = 0;
-            try {
-              xe.currentTime = resumeAt;
-              jr("Reanudando desde " + ai(resumeAt) + "…");
-            } catch (e) { }
-          }
-          if ("vod" === X.playerMode) {
-            var a = br ? Cr : xe.currentTime || 0;
-            oi(a, Hr());
-          }
-        }),
-        (xe.ondurationchange = function () {
-          if ("vod" === X.playerMode) {
-            var e = br ? Cr + (xe.currentTime || 0) : xe.currentTime || 0;
-            oi(e, Hr());
-          }
-        }),
-        (xe.onplaying = function () {
-          vodUserPaused = !1;
-          try {
-            var ptP = window.__xuperTiming;
-            ptP &&
-              ptP.playT0 &&
-              !(ptP.firstFrameMs >= 0) &&
-              (ptP.firstFrameMs = Date.now() - ptP.playT0);
-          } catch (e) { }
-          (clearLiveStallWatch(),
-            "live" === X.playerMode && logLive("play"),
-            "live" === X.playerMode &&
-            (resetLiveLatencyGuard(),
-              (liveStallLastTime = Number(xe.currentTime) || 0)),
-            Lr(),
-            Gn(),
-            v(),
-            "live" === X.playerMode && watchLiveStall(20e3));
-        }),
-        (xe.onended = function () {
-          "vod" === X.playerMode && Qn();
-        }),
-        (xe.ontimeupdate = function () {
-          if (
-            ("live" === X.playerMode &&
-              (function () {
-                var liveTime = Number(xe.currentTime) || 0;
-                if (liveTime > liveStallLastTime + 0.25) {
-                  liveStallLastTime = liveTime;
-                  liveStallStableSince || (liveStallStableSince = Date.now());
-                  if (
-                    Date.now() - liveStallStableSince >= 3e4 &&
-                    (liveStallRetries || liveDecodeRetries)
-                  ) {
-                    liveStallRetries = 0;
-                    liveDecodeRetries = 0;
-                    liveDecodeCooldown = 0;
-                  }
-                }
-              })(),
-              !X.streamError &&
-              (xe.currentTime > 0 || xe.readyState >= 2) &&
-              ("live" === X.playerMode
-                ? (liveStallTimer || watchLiveStall(20e3), v())
-                : (clearLiveStallWatch(), Gn(), v())),
-              "vod" === X.playerMode)
-          ) {
-            var seekBusy =
-              0 !== Ir ||
-              (vodSeekTarget >= 0 &&
-                (xe.seeking || Date.now() - vodSeekTargetAt < 2500));
-            var e = seekBusy
-                ? Vr()
-                : br
-                  ? Cr + (xe.currentTime || 0)
-                  : xe.currentTime || 0,
-              n = Hr();
-            (seekBusy || oi(e, n), yn(e), seekBusy || sn(e, n));
-          }
-        }),
-        (xe.onpause = function () {
-          vodPauseTime = Date.now();
-          ("vod" === X.playerMode) &&
-            sn(
-              br ? Cr + (xe.currentTime || 0) : xe.currentTime || 0,
-              Hr(),
-              !0
-            );
-          if ("vod" === X.playerMode && !vodUserPaused && "player" === X.screen && !X.streamError) {
-            Pr("Cargando buffer…");
-            try {
-              var pr = xe.play();
-              if (pr && pr.catch) {
-                pr.catch(function () {
-                  setTimeout(function () {
-                    if (xe && xe.paused && !vodUserPaused && "vod" === X.playerMode) {
-                      var p2 = xe.play();
-                      p2 && p2.catch && p2.catch(function () { });
-                    }
-                  }, 250);
-                });
-              }
-            } catch (e) { }
-            return;
-          }
-          (ri(),
-            si("pause"),
-            br && (wr = !0));
-        }),
-        (xe.onplay = function () {
-          vodUserPaused = !1;
-          "vod" === X.playerMode &&
-            (si("none"),
-              ri(),
-              (ni = setInterval(function () {
-                if (
-                  "player" === X.screen &&
-                  "vod" === X.playerMode &&
-                  xe &&
-                  !xe.paused
-                ) {
-                  var seekBusy =
-                    0 !== Ir ||
-                    (vodSeekTarget >= 0 &&
-                      (xe.seeking || Date.now() - vodSeekTargetAt < 2500));
-                  var e = seekBusy
-                      ? Vr()
-                      : br
-                        ? Cr + (xe.currentTime || 0)
-                        : xe.currentTime || 0,
-                    n = Hr();
-                  (seekBusy || oi(e, n), yn(e), seekBusy || sn(e, n));
-                  /* Watchdog de pantalla negra / solo audio:
-                     Si el video arranca en Modo Normal, ya lleva >= 3.5 s reproduciéndose (audio suena),
-                     pero videoWidth === 0 (el decodificador de video no puede demuxar la pista de imagen),
-                     se activa automáticamente Modo Fluido para rescatar la imagen sin que el usuario deba hacer nada. */
-                  if (
-                    "player" === X.screen &&
-                    "vod" === X.playerMode &&
-                    "normal" === X.streamMode &&
-                    xe &&
-                    !xe.paused &&
-                    (xe.currentTime || 0) >= 3.5 &&
-                    xe.videoWidth === 0 &&
-                    X.playerItem
-                  ) {
-                    var noVideoKey = (Ln(X.playerItem) || Sn(X.playerItem)) + "|no_video";
-                    if (wn !== noVideoKey) {
-                      wn = noVideoKey;
-                      X.streamMode = "smooth";
-                      Lr();
-                      jr("Optimizando imagen con Modo Fluido…");
-                      setTimeout(function () {
-                        "vod" === X.playerMode &&
-                          "smooth" === X.streamMode &&
-                          sr();
-                      }, 0);
-                      return;
-                    }
-                  }
-                  /* Watchdog de pantalla negra en Modo Fluido:
-                     Si lleva >= 3.5 s reproduciéndose pero videoWidth === 0, reinicia el relay
-                     en el segundo actual para solicitar un IDR keyframe fresco. */
-                  if (
-                    "player" === X.screen &&
-                    "vod" === X.playerMode &&
-                    ("smooth" === X.streamMode || "relay" === X.streamMode) &&
-                    br &&
-                    xe &&
-                    !xe.paused &&
-                    (xe.currentTime || 0) >= 3.5 &&
-                    xe.videoWidth === 0 &&
-                    X.playerItem
-                  ) {
-                    var smoothNoVideoKey = (Ln(X.playerItem) || Sn(X.playerItem)) + "|smooth_no_video";
-                    if (wn !== smoothNoVideoKey) {
-                      wn = smoothNoVideoKey;
-                      var curAt = Math.max(0, Math.floor(Cr + (xe.currentTime || 0)));
-                      console.log("[xuper-smooth] audio sin video en Modo Fluido, reiniciando en " + curAt);
-                      jr("Sincronizando imagen…");
-                      Gr(br + "?start=" + curAt);
-                      return;
-                    }
-                  }
-                  /* Vigilante de tirones en VOD: automatiza el "Fluido →
-                     Normal → Fluido" que los usuarios hacían a mano. Si el
-                     decodificador descarta cuadros de forma sostenida (imagen
-                     a tirones con audio sano), se reabre el stream en la
-                     posición actual, que es lo que renueva la conexión.
-                     Máximo 2 rescates por título con 60 s de enfriamiento. */
-                  if (
-                    "player" === X.screen &&
-                    "vod" === X.playerMode &&
-                    xe &&
-                    !xe.paused &&
-                    !X.streamError
-                  ) {
-                    var stKey =
-                      (Ln(X.playerItem) || Sn(X.playerItem) || "") +
-                      "|" +
-                      String((X.playerEpisode && X.playerEpisode.id) || "");
-                    if (stKey !== vodStutterKey) {
-                      vodStutterKey = stKey;
-                      vodStutterDropped = -1;
-                      vodStutterAt = 0;
-                      vodStutterFixes = 0;
-                      vodStutterCooldown = 0;
-                      vodAacForced = !1;
-                    }
-                    var stDropped = xDroppedFrames(),
-                      stNow = Date.now();
-                    if (stDropped >= 0) {
-                      if (vodStutterDropped < 0 || stDropped < vodStutterDropped) {
-                        /* Primer muestreo del título o contador reiniciado al
-                           montar una fuente nueva. */
-                        vodStutterDropped = stDropped;
-                        vodStutterAt = stNow;
-                      } else if (stNow - vodStutterAt >= 8e3) {
-                        var stDelta = stDropped - vodStutterDropped;
-                        vodStutterDropped = stDropped;
-                        vodStutterAt = stNow;
-                        if (
-                          stDelta >= 45 &&
-                          (xe.currentTime || 0) > 20 &&
-                          stNow > vodStutterCooldown &&
-                          vodStutterFixes < 2
-                        ) {
-                          vodStutterFixes++;
-                          vodStutterCooldown = stNow + 6e4;
-                          /* El primer rescate renueva la conexión (barato). Si
-                             los tirones vuelven, el segundo además pide audio
-                             transcodificado en el relay, que es lo que corrige
-                             la deriva de PTS en películas largas. */
-                          if (vodStutterFixes >= 2 && "smooth" === X.streamMode)
-                            vodAacForced = !0;
-                          console.warn(
-                            "[xuper-vod] tirones: " +
-                              stDelta +
-                              " cuadros descartados en 8 s; reabriendo en la posición actual" +
-                              (vodAacForced ? " (audio recodificado)" : "")
-                          );
-                          jr("Recuperando fluidez…");
-                          sr();
-                          return;
-                        }
-                      }
-                    }
-                  }
-                  /* Auto-avance de respaldo: en Modo Fluido el relay entrega
-                     fMP4 fragmentado sin duración real y el reproductor nativo
-                     puede no disparar "ended" (los capítulos terminaban y la
-                     lista de episodios no avanzaba). Cuando la TV desconoce la
-                     duración del flujo, se compara la posición con la duración
-                     conocida del capítulo y se avanza igual. No aplica a TV en
-                     vivo ni a flujos donde el reproductor sí conoce el final. */
-                  if (
-                    "player" === X.screen &&
-                    "vod" === X.playerMode &&
-                    !X.episodeSwitchTimer &&
-                    xe &&
-                    !xe.paused
-                  ) {
-                    var anKnown = isFinite(xe.duration) && xe.duration > 0,
-                      anDur = Hr();
-                    if (!anKnown && anDur > 60) {
-                      var anCur = br
-                        ? Cr + (xe.currentTime || 0)
-                        : xe.currentTime || 0;
-                      if (anCur >= anDur - 1.5) {
-                        console.log("[xuper-vod] fin de capítulo sin 'ended'; avanzando");
-                        Qn();
-                        return;
-                      }
-                    }
-                  }
-                }
-              }, 500)));
-        }),
-        (xe.onwaiting = function () {
-          /* Solo el aviso visual, como en la 2.2.77. Aquí NO se arma el
-             vigilante: "waiting" se dispara de forma normal entre segmentos
-             de una señal en vivo. */
-          Pr("Cargando vídeo…");
-        }),
-        (xe.onstalled = function () {
-          Pr("Conectando…");
-        }));
-      /* Cambiar de canal reutiliza el mismo <video>. En el reproductor nativo de
-         webOS dejar la señal anterior decodificando mientras entra la nueva
-         termina en MEDIA_ERR_DECODE (err=3) y el canal se queda en
-         "Conectando". Se detiene el pipeline anterior antes de montar la nueva
-         fuente. No se toca currentTime (prohibido en vivo). */
+      attachPlayerVideoEvents(xe, e, { isHls: o, nativeHls: a });
       destroyBrowserHls(xe);
       try {
         if (xe.currentSrc || xe.getAttribute("src")) {
@@ -13551,16 +13952,8 @@
         (xe.classList.add("is-active"), Te && (Te.style.display = "none"));
         mountBrowserHls(xe, e, {
           isLive: "live" === X.playerMode,
-          onAutoplayBlocked: function () {
-            xe.error ||
-              ((X.streamError = "Pulsa OK o haz click para iniciar la reproducción"),
-                jr(X.streamError));
-          },
-          onFatal: function (data) {
-            var code =
-              data && data.type === window.Hls.ErrorTypes.NETWORK_ERROR ? 2 : 3;
-            onPlayerStreamError(code);
-          },
+          onAutoplayBlocked: xe._xuperOnAutoplayBlocked,
+          onFatal: xe._xuperOnFatal,
         });
       } else {
         for (
@@ -13759,9 +14152,6 @@
         ) {
           var lh = n.selectedTrack && Number(n.selectedTrack.height);
           if (lh > 0 && lh <= 720) {
-            console.log(
-              "[xuper-vod] legacy + H.264 " + lh + "p: usando Modo Normal"
-            );
             setTitleMode(e, !1);
             Lr();
             jr("Usando Modo Normal para este título…");
@@ -13896,27 +14286,51 @@
     if (zi) On();
     var viBar = document.getElementById("player-vod-infobar");
     viBar && viBar.classList.remove("is-active");
-    "vod" !== e || "detail" !== X.screen
-      ? (Ce || lr(),
-        "live" === e && jt(),
-        (X.playerMode = e),
-        t && X.playerItem !== t && _n(),
-        (X.playerItem = t || null),
-        (X.playerEpisode = a || null),
-        "vod" === e && t && xn(t),
-        (X.playerReturn = { screen: X.screen, focus: X.focus }),
-        (X.channelsOpen = !1),
-        we.classList.remove("is-active"),
-        Se.classList.remove("is-active"),
-        Ce.classList.toggle("is-vod", "vod" === e),
-        ao(),
-        lt("player"),
-        rt(Ce),
-        ao(),
-        "vod" === e
-          ? (vi(), showLoadingBackdrop(X.playerItem, "Cargando " + ((X.playerItem && X.playerItem.title) || "") + "…"), Jr(X.playerItem, X.playerEpisode))
-          : (pi(), to(F[X.channel])))
-      : Kr(t, a);
+    if ("vod" === e && "detail" === X.screen) {
+      Kr(t, a);
+      return;
+    }
+    Ce || lr();
+    var canReuseLivePreview =
+      "live" === e && canTransferLivePreviewToPlayer(F[X.channel]);
+    canReuseLivePreview || ("live" === e && jt());
+    X.playerMode = e;
+    t && X.playerItem !== t && _n();
+    X.playerItem = t || null;
+    X.playerEpisode = a || null;
+    "vod" === e && t && xn(t);
+    X.playerReturn = { screen: X.screen, focus: X.focus };
+    X.channelsOpen = !1;
+    we.classList.remove("is-active");
+    Se.classList.remove("is-active");
+    Ce.classList.toggle("is-vod", "vod" === e);
+    if ("vod" === e) {
+      ao();
+      lt("player", !1, !1);
+      rt(Ce);
+      ao();
+      vi();
+      showLoadingBackdrop(
+        X.playerItem,
+        "Cargando " + ((X.playerItem && X.playerItem.title) || "") + "…"
+      );
+      Jr(X.playerItem, X.playerEpisode);
+    } else {
+      var didReuseLivePreview = !1;
+      if (canReuseLivePreview) {
+        Te && (Te.style.display = "none");
+        sp && sp.classList.add("is-active");
+        didReuseLivePreview = transferLivePreviewToPlayer(F[X.channel]);
+      }
+      lt("player", didReuseLivePreview, didReuseLivePreview);
+      rt(Ce);
+      ao();
+      pi();
+      if (!didReuseLivePreview) {
+        jt();
+        to(F[X.channel]);
+      }
+    }
   }
   var Zr = 0,
     eo = null,
@@ -13955,8 +14369,22 @@
     vodAacForced = !1;
   /* Registro de eventos de TV en vivo: se envía al servicio (método liveLog)
      para que el diagnóstico diga si el corte fue de red o del reproductor. */
+  var lastLiveLogEv = "",
+    lastLiveLogAt = 0;
   function logLive(ev) {
     try {
+      var now = Date.now();
+      if (
+        ev === lastLiveLogEv &&
+        now - lastLiveLogAt < 2500 &&
+        "err" !== ev &&
+        "zap" !== ev &&
+        "stall-recover" !== ev
+      ) {
+        return;
+      }
+      lastLiveLogEv = ev;
+      lastLiveLogAt = now;
       var b = xe && xe.buffered;
       liveLogBuf.push({
         ev: ev,
@@ -13980,7 +14408,7 @@
           try {
             P("liveLog", { events: batch }, function () { }, 8e3);
           } catch (e) { }
-        }, 1500));
+        }, 4000));
     } catch (e) { }
   }
   function clearLiveStallWatch() {
@@ -14012,11 +14440,15 @@
     if (liveDecodeRetries >= 2) return !1;
     liveDecodeRetries++;
     liveDecodeCooldown = Date.now() + 4e3;
-    liveStallRetries = 0;
+    liveStallRetries++;
+    liveDecodeRetries = 0;
+    liveDecodeCooldown = Date.now() + 4e3;
     X.streamError = "";
+    markLiveChannelFailed(F[X.channel], !1);
     logLive("recover" + (code || ""));
     jr("Reconectando señal…");
     clearLiveStallWatch();
+    destroyBrowserHls(xe);
     try {
       xe && xe.pause();
     } catch (e) { }
@@ -14043,8 +14475,6 @@
         return;
       var cur = Number(xe.currentTime) || 0;
       if (xe.paused) {
-        /* Pausa pedida por el espectador: se respeta. Si el televisor se
-           pausó solo (vacío de buffer), se reanuda una vez. */
         if (!liveUserPaused) {
           try {
             var pr = xe.play();
@@ -14052,11 +14482,14 @@
             logLive("resume");
           } catch (e) { }
         }
-        watchLiveStall(delay);
+        watchLiveStall(delay || 10e3);
         return;
       }
-      if (cur > liveWatchSample + 0.8) {
-        watchLiveStall(delay);
+      var hasBlackFrame = !xe.paused && cur >= 3 && xe.videoWidth === 0;
+      var isMoving = cur > liveWatchSample + 0.35;
+      if (isMoving && !hasBlackFrame) {
+        clearLiveChannelFailed(F[X.channel]);
+        watchLiveStall(delay || 10e3);
         return;
       }
       var end = 0;
@@ -14064,17 +14497,7 @@
         if (xe.buffered && xe.buffered.length > 0)
           end = xe.buffered.end(xe.buffered.length - 1);
       } catch (e) { }
-      /* Si la reproducción en vivo tiene buffer saludable (más de 1.5s por
-         delante) y readyState >= 3, el canal está fluyendo normalmente y
-         NO se debe interrumpir ni recargar. */
-      if ("live" === X.playerMode && end > cur + 1.5 && xe.readyState >= 3) {
-        watchLiveStall(delay);
-        return;
-      }
-      /* nudge desactivado en live: seek sobre HLS/TS nativo de webOS Starfish
-         destruye el demuxer y deja la pantalla congelada (MEDIA_ERR_DECODE).
-         En live simplemente dejamos que el watchdog continúe. */
-      if (end > cur + 1 && "vod" === X.playerMode) {
+      if ("vod" === X.playerMode && end > cur + 1) {
         try {
           xe.currentTime = Math.min(end - 0.5, cur + 5);
           logLive("nudge");
@@ -14082,17 +14505,19 @@
           return;
         } catch (e) { }
       }
-      if (liveStallRetries < 2) {
+      markLiveChannelFailed(F[X.channel], !1);
+      if (liveStallRetries < 3) {
         liveStallRetries++;
         resetLiveLatencyGuard();
-        logLive("stall" + (xe.readyState || 0));
+        logLive(hasBlackFrame ? "black" : "stall" + (xe.readyState || 0));
         logLive("reload");
+        jr("Recuperando señal…");
         to(F[X.channel], !0, !0);
         return;
       }
       logLive("freeze" + (xe.readyState || 0));
-      watchLiveStall(3e4);
-    }, delay || 20e3);
+      watchLiveStall(2e4);
+    }, delay || 10e3);
   }
   function to(e, t, force) {
     if (
@@ -14104,8 +14529,6 @@
         var idx = F.indexOf(e);
         if (idx >= 0) X.channel = idx;
       }
-      /* Se guarda solo cuando el canal realmente empieza a reproducirse, no
-         al recorrer la lista con el cursor. */
       rememberLiveChannel();
       liveStallChannel !== X.channel &&
         ((liveStallChannel = X.channel),
@@ -14116,9 +14539,10 @@
           (liveDecodeCooldown = 0));
       clearLiveStallWatch();
       logLive("zap");
-      /* Al cambiar de canal o solicitar recarga, pausar y desmontar la señal
-         anterior para que no siga sonando ni reproduciéndose de fondo mientras
-         resuelve la nueva. */
+      /* Al cambiar de canal o solicitar recarga, detener inmediatamente HLS.js
+         y desmontar la señal anterior para liberar conexiones sin congelar el
+         siguiente canal. */
+      destroyBrowserHls(xe);
       try {
         if (xe) {
           xe.pause();
@@ -14126,18 +14550,22 @@
           xe.load();
         }
       } catch (errZap) { }
+      var chKey = liveFailKey(e);
+      var shouldForce = !!(force || failedLiveChannels[chKey]);
       var doResolveLive = function () {
         var t = ++Zr;
         (jr("Cargando señal " + (e.name || "") + "…"),
           P(
             "resolveLive",
             e.streamUrl
-              ? { streamUrl: e.streamUrl, channelCode: e.channelCode || "", force: force ? 1 : 0, name: e.name || "" }
-              : { channelCode: e.channelCode, force: force ? 1 : 0, name: e.name || "" },
+              ? { streamUrl: e.streamUrl, channelCode: e.channelCode || "", force: shouldForce ? 1 : 0, name: e.name || "" }
+              : { channelCode: e.channelCode, force: shouldForce ? 1 : 0, name: e.name || "" },
             function (errLive, resPayload) {
               if (t === Zr) {
                 if (errLive || !resPayload || !1 === resPayload.returnValue) {
                   clearLiveStallWatch();
+                  markLiveChannelFailed(e, !1);
+                  destroyBrowserHls(xe);
                   try {
                     xe && (xe.pause(), xe.removeAttribute("src"), xe.load());
                   } catch (errErr) { }
@@ -14153,7 +14581,7 @@
                     eo = setTimeout(function () {
                       window.__liveRetrying200001 = false;
                       if ("live" === X.playerMode && t === Zr) {
-                        console.log("[live] auto-reintentando conexión tras respuesta del servidor...");
+                        shouldForce = !0;
                         doResolveLive();
                       }
                     }, 4000);
@@ -14164,6 +14592,8 @@
                 var i = resPayload.proxyPath || resPayload.url;
                 if (!i) {
                   clearLiveStallWatch();
+                  markLiveChannelFailed(e, !1);
+                  destroyBrowserHls(xe);
                   try {
                     xe && (xe.pause(), xe.removeAttribute("src"), xe.load());
                   } catch (errNoUrl) { }
@@ -14613,6 +15043,15 @@
     } catch (e) {
       console.error("loadLiveChannels error:", e);
     }
+    setTimeout(function () {
+      if ("welcome" !== X.screen) {
+        oa(!0);
+      } else {
+        setTimeout(function () {
+          oa(!0);
+        }, 2500);
+      }
+    }, 4500);
     ((window.__xuper = {
         version: "4.34.4",
         state: X,
@@ -14782,11 +15221,22 @@
   function onAppHiddenChanged() {
     if (document.hidden) {
       markVideoState();
+      if (homeClockTimer) {
+        clearInterval(homeClockTimer);
+        homeClockTimer = null;
+      }
       /* Al minimizar la app NO se desmonta el reproductor: en webOS el audio
          del canal sigue vivo y, al volver, solo hay que repintar la superficie
          de vídeo. Solo se cierran los paneles para que no reaparezcan abiertos. */
       try { Da(); } catch (e) { }
     } else {
+      if (te) {
+        yt();
+        if (!homeClockTimer) homeClockTimer = setInterval(yt, 3e4);
+      }
+      if (telemetryHudEl && "player" === X.screen) {
+        updateTelemetryHudData();
+      }
       scheduleVideoSurfaceRestore();
     }
   }

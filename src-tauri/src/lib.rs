@@ -6,19 +6,20 @@ mod portal_api;
 mod portal_crypto;
 mod seeds;
 mod tvplus;
+mod updater;
 
 use axum::{
     extract::{Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, post},
     Json, Router,
 };
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 use tokio::net::TcpListener;
 use tokio::sync::RwLock;
 use tower_http::cors::{Any, CorsLayer};
@@ -28,12 +29,15 @@ use crate::ffmpeg_relay::{relay_routes, FfmpegRelay};
 use crate::media_proxy::{media_routes, BackupMedia, MediaProxy};
 use crate::portal_api::PortalApi;
 use crate::seeds::SeedManager;
+use crate::updater::AppUpdater;
 
 #[derive(Clone)]
 pub struct AppState {
     pub portal: PortalApi,
     pub proxy: MediaProxy,
     pub relay: FfmpegRelay,
+    pub updater: AppUpdater,
+    pub app_handle: Option<AppHandle>,
     pub local_port: u16,
     pub start_ms: u64,
     pub live_log: Arc<RwLock<Vec<Value>>>,
@@ -563,10 +567,54 @@ impl AppState {
         diag
     }
 
-    pub async fn handle_abort_media(&self) -> Value {
+    pub async fn handle_abort_media(&self, params: &Value) -> Value {
         self.relay.stop_current().await;
         self.proxy.kill_active_streams();
+        let ch = Self::param_str(params, "channelCode");
+        if Self::param_bool(params, "invalidate") || !ch.is_empty() {
+            self.portal.invalidate_live_channel(&ch).await;
+        }
         json!({ "returnValue": true })
+    }
+
+    pub async fn handle_invalidate_live(&self, params: &Value) -> Value {
+        let ch = Self::param_str(params, "channelCode");
+        self.portal.invalidate_live_channel(&ch).await;
+        json!({ "returnValue": true })
+    }
+
+    pub async fn handle_check_update(&self, params: &Value) -> Value {
+        let force = Self::param_bool(params, "force");
+        match self.updater.check_for_updates(force).await {
+            Ok(res) => AppUpdater::to_check_json(&res),
+            Err(e) => Self::err_json(&e),
+        }
+    }
+
+    pub async fn handle_install_update(&self) -> Value {
+        match self.updater.download_and_prepare().await {
+            Ok((installer_path, temp_dir, check)) => {
+                self.relay.stop_current().await;
+                self.proxy.kill_active_streams();
+                let cur_exe = std::env::current_exe().ok();
+                if let Err(e) = AppUpdater::spawn_windows_installer(&installer_path, &temp_dir, cur_exe) {
+                    let _ = tokio::fs::remove_dir_all(&temp_dir).await;
+                    return Self::err_json(&e);
+                }
+                if let Some(handle) = self.app_handle.clone() {
+                    tauri::async_runtime::spawn(async move {
+                        tokio::time::sleep(std::time::Duration::from_millis(350)).await;
+                        handle.exit(0);
+                    });
+                }
+                json!({
+                    "returnValue": true,
+                    "installing": true,
+                    "version": check.latest_version
+                })
+            }
+            Err(e) => Self::err_json(&e),
+        }
     }
 
     pub async fn handle_set_session(&self, params: &Value) -> Value {
@@ -788,8 +836,21 @@ fn build_http_router(state: AppState) -> Router {
         )
         .route(
             "/abortMedia",
-            get(|State(s): State<AppState>| async move { json_resp(s.handle_abort_media().await) })
-                .post(|State(s): State<AppState>| async move { json_resp(s.handle_abort_media().await) }),
+            get(|Query(q): Query<HashMap<String, String>>, State(s): State<AppState>| async move {
+                json_resp(s.handle_abort_media(&parse_query_params(q)).await)
+            })
+            .post(|Query(q): Query<HashMap<String, String>>, State(s): State<AppState>, Json(b): Json<Value>| async move {
+                json_resp(s.handle_abort_media(&merge_body_params(parse_query_params(q), Some(b))).await)
+            }),
+        )
+        .route(
+            "/invalidateLive",
+            get(|Query(q): Query<HashMap<String, String>>, State(s): State<AppState>| async move {
+                json_resp(s.handle_invalidate_live(&parse_query_params(q)).await)
+            })
+            .post(|Query(q): Query<HashMap<String, String>>, State(s): State<AppState>, Json(b): Json<Value>| async move {
+                json_resp(s.handle_invalidate_live(&merge_body_params(parse_query_params(q), Some(b))).await)
+            }),
         )
         .route(
             "/prewarm",
@@ -832,11 +893,26 @@ fn build_http_router(state: AppState) -> Router {
         )
         .route(
             "/checkUpdate",
-            get(|| async {
+            get(|Query(q): Query<HashMap<String, String>>, State(s): State<AppState>| async move {
+                json_resp(s.handle_check_update(&parse_query_params(q)).await)
+            }),
+        )
+        .route(
+            "/installUpdate",
+            post(|State(s): State<AppState>| async move {
+                json_resp(s.handle_install_update().await)
+            })
+            .get(|State(s): State<AppState>| async move {
+                json_resp(s.handle_install_update().await)
+            }),
+        )
+        .route(
+            "/updateStatus",
+            get(|State(s): State<AppState>| async move {
+                let st = s.updater.status().await;
                 json_resp(json!({
                     "returnValue": true,
-                    "updateAvailable": false,
-                    "currentVersion": env!("CARGO_PKG_VERSION")
+                    "status": st
                 }))
             }),
         )
@@ -985,8 +1061,47 @@ async fn fetch_m3u(state: tauri::State<'_, AppState>, url: String) -> Result<Val
 }
 
 #[tauri::command]
-async fn stop_playback(state: tauri::State<'_, AppState>) -> Result<Value, String> {
-    Ok(state.handle_abort_media().await)
+async fn stop_playback(
+    state: tauri::State<'_, AppState>,
+    channel_code: Option<String>,
+    invalidate: Option<bool>,
+) -> Result<Value, String> {
+    Ok(state
+        .handle_abort_media(&json!({
+            "channelCode": channel_code.unwrap_or_default(),
+            "invalidate": invalidate.unwrap_or(false)
+        }))
+        .await)
+}
+
+#[tauri::command]
+async fn invalidate_live(
+    state: tauri::State<'_, AppState>,
+    channel_code: Option<String>,
+) -> Result<Value, String> {
+    Ok(state
+        .handle_invalidate_live(&json!({
+            "channelCode": channel_code.unwrap_or_default()
+        }))
+        .await)
+}
+
+#[tauri::command]
+async fn check_update(state: tauri::State<'_, AppState>, force: Option<bool>) -> Result<Value, String> {
+    Ok(state
+        .handle_check_update(&json!({ "force": force.unwrap_or(false) }))
+        .await)
+}
+
+#[tauri::command]
+async fn install_update(state: tauri::State<'_, AppState>) -> Result<Value, String> {
+    Ok(state.handle_install_update().await)
+}
+
+#[tauri::command]
+async fn get_update_status(state: tauri::State<'_, AppState>) -> Result<Value, String> {
+    let st = state.updater.status().await;
+    Ok(json!({ "returnValue": true, "status": st }))
 }
 
 #[tauri::command]
@@ -1012,6 +1127,8 @@ pub fn run() {
             let portal = PortalApi::new(dns.clone(), seeds);
             let proxy = MediaProxy::new(dns.clone());
             let relay = FfmpegRelay::new(dns.clone());
+            let updater = AppUpdater::new();
+            let app_handle = app.handle().clone();
 
             let (api_port, relay_port) = tauri::async_runtime::block_on(async {
                 relay.probe_executable().await;
@@ -1033,6 +1150,8 @@ pub fn run() {
                     portal: portal.clone(),
                     proxy: proxy.clone(),
                     relay: relay.clone(),
+                    updater: updater.clone(),
+                    app_handle: Some(app_handle.clone()),
                     local_port: api_port,
                     start_ms: now_ms(),
                     live_log: Arc::new(RwLock::new(Vec::new())),
@@ -1063,6 +1182,8 @@ pub fn run() {
                 portal: portal.clone(),
                 proxy,
                 relay: relay.clone(),
+                updater,
+                app_handle: Some(app_handle),
                 local_port: api_port,
                 start_ms: now_ms(),
                 live_log: Arc::new(RwLock::new(Vec::new())),
@@ -1121,6 +1242,10 @@ pub fn run() {
             resolve_live,
             fetch_m3u,
             stop_playback,
+            invalidate_live,
+            check_update,
+            install_update,
+            get_update_status,
             get_diagnostics,
             get_bridge_url
         ])

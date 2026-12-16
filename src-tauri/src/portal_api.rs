@@ -1474,12 +1474,22 @@ impl PortalApi {
         out
     }
 
+    pub async fn invalidate_live_channel(&self, channel_code: &str) {
+        let trimmed = channel_code.trim();
+        let mut cache = self.live_resolve_cache.write().await;
+        if trimmed.is_empty() {
+            cache.clear();
+        } else {
+            cache.remove(trimmed);
+        }
+    }
+
     pub async fn resolve_live_portal(&self, channel_code: &str, force: bool) -> Result<Value, String> {
-        if !force {
-            if let Some((at, stream)) = self.live_resolve_cache.read().await.get(channel_code).cloned() {
-                if now_ms().saturating_sub(at) < LIVE_RESOLVE_CACHE_MS {
-                    return Ok(stream);
-                }
+        if force {
+            self.live_resolve_cache.write().await.remove(channel_code);
+        } else if let Some((at, stream)) = self.live_resolve_cache.read().await.get(channel_code).cloned() {
+            if now_ms().saturating_sub(at) < LIVE_RESOLVE_CACHE_MS {
+                return Ok(stream);
             }
         }
 
