@@ -1,7 +1,7 @@
 {
-  "version": "3.1.97",
+  "version": "3.1.98",
   "name": "Hydra Port Windows",
   "repoUrl": "https://github.com/dgsayago22102-lgtm/hydra-port-rust",
-  "changelog": "v3.1.97: Hydra Port Windows nativo (Rust + Tauri v2 + WebView2) con transición continua entre miniatura y pantalla completa en TV en vivo, recuperación automática ante congelamientos, keep-alive y sistema de actualizaciones conectado a GitHub Releases (dgsayago22102-lgtm/hydra-port-rust).",
+  "changelog": "v3.1.98: Prueba del sistema de auto-actualización desde GitHub Releases para Hydra Port Windows (Rust + Tauri v2).",
   "releaseDate": "2026-12-16"
 }

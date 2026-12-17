@@ -1,6 +1,6 @@
 [package]
 name = "hydra-launcher"
-version = "3.1.97"
+version = "3.1.98"
 description = "Hydra Port Windows nativo para Windows (Rust + Tauri v2)"
 authors = ["Hydra Port Windows Community"]
 edition = "2021"
